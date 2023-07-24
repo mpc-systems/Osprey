@@ -4,7 +4,7 @@ CXXFLAGS = -std=c++20 -Ofast -DNDEBUG -march=native -gdwarf-4 -I.
 # CXXFLAGS = -std=c++20 -O0 -march=native -ggdb3 -gdwarf-4 -I.
 LDFLAGS =
 
-OSPREY_SRC_DIRS =
+OSPREY_SRC_DIRS = lib
 OSPREY_CPP_SOURCES = $(foreach dir,$(OSPREY_SRC_DIRS),$(wildcard $(dir)/*.cpp))
 OSPREY_HEADERS = $(foreach dir,$(OSPREY_SRC_DIRS),$(wildcard $(dir)/*.hpp))
 
