@@ -19,6 +19,7 @@
  */
 
 #include <cstdlib>
+#include <forward_list>
 #include <iostream>
 #include <memory>
 #include <new>
@@ -83,6 +84,19 @@ int main(int argc, char** argv) {
 
         std::cout << "About to deallocate std::vector..." << std::endl;
     }
+
+    {
+        std::cout << "About to create std::forward_list..." << std::endl;
+        std::forward_list<A> a_list(1);
+        std::cout << std::endl;
+
+        std::cout << "About to prepend to std::forward_list..." << std::endl;
+        a_list.emplace_front();
+        std::cout << std::endl;
+
+        std::cout << "About to deallocate std::forward_list..." << std::endl;
+    }
+
     std::cout << std::endl;
 
     return EXIT_SUCCESS;

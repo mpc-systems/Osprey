@@ -84,38 +84,64 @@ namespace osprey::lib {
      *
      * @tparam T The type marked as "content-oblivious."
      */
-    template <typename T>
+    template <class T>
     concept ContentObliviousStructure = std::is_base_of<ContentObliviousStructureBase, T>::value;
-
-    /**
-     * @brief Mimics the size and alignment of the provided type.
-     *
-     * @tparam T The type whose size and alignment to mimic.
-     */
-    template <typename T>
-    class Wrapper {
-        T member;
-    };
 }
 
 namespace std {
+    /**
+     * @brief Specialization of std::allocator for structures marked as
+     * "content-oblivious."
+     *
+     * This specialization is compliant with C++20, but other versions
+     * of C++ may require additional members.
+     *
+     * @tparam T The type marked as "content-oblivious."
+     */
     template <osprey::lib::ContentObliviousStructure T>
-    struct is_same<T, osprey::lib::Wrapper<T>> : true_type {};
-
-    template <osprey::lib::ContentObliviousStructure T>
-    struct is_same<osprey::lib::Wrapper<T>, T> : true_type {};
-
-    template <osprey::lib::ContentObliviousStructure T>
-    class allocator<T> : public allocator<osprey::lib::Wrapper<T>> {
+    class allocator<T> {
     public:
-        T* allocate(size_t n) {
+        using value_type = T;
+        using size_type = size_t;
+        using difference_type = ptrdiff_t;
+        using propagate_on_container_move_assignment = true_type;
+        using is_always_equal = true_type;
+
+        constexpr allocator() noexcept {
+        }
+
+        constexpr allocator(const allocator& other) noexcept {
+        }
+
+        template <class U>
+        constexpr allocator(const allocator<U>& other) noexcept {
+        }
+
+        constexpr ~allocator() {
+        }
+
+        [[nodiscard]] constexpr T* allocate(size_t n) {
+            if (is_constant_evaluated()) {
+                /*
+                 * TODO: Handle constexpr content-oblivious allocation???
+                 * For now, we just give up and fall back to regular memory
+                 * allocation. There shouldn't be a huge amount of constexpr
+                 * dynamic memory allocation, anyway.
+                 */
+                return static_cast<T*>(::operator new(sizeof(T) * n));
+            }
             cout << "Invoking custom allocator (std::allocator), size " << n << endl;
             return static_cast<T*>(osprey::lib::content_oblivious_malloc(sizeof(T) * n));
         }
 
-        void deallocate(T* p, size_t n) {
+        constexpr void deallocate(T* p, size_t n) {
+            if (is_constant_evaluated()) {
+                /* See comment in `allocate` member function. */
+                ::operator delete(p);
+                return;
+            }
             cout << "Invoking custom deallocator (std::allocator), size " << n << endl;
-            return osprey::lib::content_oblivious_free(p);
+            osprey::lib::content_oblivious_free(p);
         }
     };
 }
