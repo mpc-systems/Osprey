@@ -18,9 +18,146 @@
  * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <boost/program_options.hpp>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
 
-int main(int argc, char** argv) {
-    std::cout << "Hello, world!" << std::endl;
+namespace po = boost::program_options;
+
+struct OspreyConfig {
+    const char* osprey_name;
+    bool speculate_only;
+
+    int program_argc;
+    char** program_argv;
+};
+
+void print_usage(const char* osprey_name) {
+    std::cout << "Usage: " << osprey_name << " [options] [target program invocation and arguments]" << std::endl;
+    std::cout << "Hint: use the '--help' option for a description of the available options" << std::endl;
+}
+
+pid_t launch_speculative_process(int program_argc, char** program_argv) {
+    pid_t child_pid = fork();
+    if (child_pid == 0) {
+        /* Set speculative mode for the spawned process. */
+        if (setenv("OSPREY_MODE", "SPECULATIVE", 1) != 0) {
+            std::perror("setenv");
+            std::exit(EXIT_FAILURE);
+        }
+
+        /* TODO: anything needed here to set up userfaultfd? */
+
+        int rv = execvp(program_argv[0], program_argv);
+        (void) rv;
+        std::cout << "Could not start target program \"" << program_argv[0] << "\": " << std::strerror(errno)
+                  << std::endl;
+        std::exit(EXIT_FAILURE);
+    } else if (child_pid == -1) {
+        std::perror("fork");
+        std::exit(EXIT_FAILURE);
+    }
+    return child_pid;
+}
+
+int speculate_only(OspreyConfig& config) {
+    if (config.program_argc == 0) {
+        std::cout << "Error: missing program invocation" << std::endl;
+        print_usage(config.osprey_name);
+        return EXIT_FAILURE;
+    }
+
+    pid_t child_pid = launch_speculative_process(config.program_argc, config.program_argv);
+
+    int child_status;
+    if (waitpid(child_pid, &child_status, 0) != child_pid) {
+        std::perror("waitpid");
+        return EXIT_FAILURE;
+    }
+
     return EXIT_SUCCESS;
+}
+
+bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv) {
+    config.osprey_name = osprey_argv[0];
+
+    po::options_description global_opts("Global options");
+    global_opts.add_options()("help", "produce help message")("speculate-only", "only run speculative pass");
+
+    po::variables_map vm;
+    po::parsed_options parsed = po::parse_command_line(osprey_argc, osprey_argv, global_opts);
+    po::store(parsed, vm);
+    po::notify(vm);
+
+    if (vm.contains("help")) {
+        std::cout << global_opts << std::endl;
+        return true;
+    }
+
+    config.speculate_only = vm.contains("speculate-only");
+
+    return false;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 1) {
+        print_usage(argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    /*
+     * Ascertain which command-line arguments are for the Osprey driver
+     * program and which specify the program invocation. To do so, we
+     * look for the first argument that doesn't start with "-". That's
+     * assumed to be the start of the program invocation.
+     */
+    int osprey_argc = argc;
+    char** osprey_argv = argv;
+    int program_argc = 0;
+    char** program_argv = nullptr;
+    for (int i = 1; i != argc; i++) {
+        if (argv[i][0] != '-') {
+            osprey_argc = i;
+            osprey_argv = argv;
+            program_argc = argc - i;
+            program_argv = &argv[i];
+            break;
+        }
+    }
+
+    /* Parse arguments to the Osprey driver program. */
+    OspreyConfig config;
+    {
+        bool exit_now = false;
+        try {
+            exit_now = parse_osprey_args(config, osprey_argc, osprey_argv);
+        } catch (const po::error& e) {
+            std::cout << "Error parsing Osprey configuration: " << e.what() << std::endl;
+            print_usage(osprey_argv[0]);
+            exit_now = true;
+        } catch (const std::invalid_argument& e) {
+            std::cout << e.what() << std::endl;
+            print_usage(osprey_argv[0]);
+            exit_now = true;
+        }
+
+        if (exit_now) {
+            return EXIT_FAILURE;
+        }
+
+        config.program_argc = program_argc;
+        config.program_argv = program_argv;
+    }
+
+    if (config.speculate_only) {
+        return speculate_only(config);
+    } else {
+        std::cout << "Only \"speculate only\" mode is currently supported" << std::endl;
+        return EXIT_FAILURE;
+    }
 }

@@ -2,7 +2,7 @@ CXX = clang++
 # The -gdwarf-4 is needed for valgrind to work with clang++-generated executables on Ubuntu 22.04 (https://www.reddit.com/r/C_Programming/comments/wau4t5/weird_error_when_trying_to_run_valgrind_possibly/)
 CXXFLAGS = -std=c++20 -Ofast -DNDEBUG -march=native -gdwarf-4 -I.
 # CXXFLAGS = -std=c++20 -O0 -march=native -ggdb3 -gdwarf-4 -I.
-LDFLAGS =
+LDFLAGS = -lboost_program_options
 
 OSPREY_SRC_DIRS = lib
 OSPREY_CPP_SOURCES = $(foreach dir,$(OSPREY_SRC_DIRS),$(wildcard $(dir)/*.cpp))
