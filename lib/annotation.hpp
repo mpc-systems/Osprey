@@ -18,6 +18,9 @@
  * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#ifndef OSPREY_LIB_ANNOTATION_HPP_
+#define OSPREY_LIB_ANNOTATION_HPP_
+
 #include <iostream>
 #include <type_traits>
 
@@ -145,3 +148,5 @@ namespace std {
         }
     };
 }
+
+#endif

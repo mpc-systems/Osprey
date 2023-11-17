@@ -1,0 +1,50 @@
+/*
+ * Copyright (C) 2023 The Osprey Authors
+ * All rights reserved.
+ *
+ * This file is part of Osprey.
+ *
+ * Osprey is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU Lesser General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
+ *
+ * Osprey is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
+ * details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#ifndef OSPREY_LIB_PAGE_ALLOCATOR_HPP_
+#define OSPREY_LIB_PAGE_ALLOCATOR_HPP_
+
+#include <cstdint>
+#include <cstdlib>
+
+namespace osprey::lib {
+    constexpr const std::size_t page_size = 4096;
+    constexpr const std::uintptr_t content_oblivious_memory_region_base = UINT64_C(0x0000620000000000);
+    constexpr const std::size_t content_oblivious_memory_region_size = UINT64_C(1) << 40;
+
+    /**
+     * @brief Allocates pages contiguous in a region of the virtual address
+     * space dedicated for content-oblivious data.
+     *
+     * @param num_pages The number of pages to allocate.
+     * @return A pointer to the first allocated page, or nullptr on failure.
+     */
+    void* content_oblivious_page_allocate(std::size_t num_pages);
+
+    /**
+     * @brief Frees the most recent pages allocated with
+     * `content_oblivious_page_allocate`.
+     *
+     * @param num_pages The number of pages to free.
+     */
+    void content_oblivious_page_free(std::size_t num_pages);
+}
+
+#endif

@@ -1,0 +1,60 @@
+/*
+ * Copyright (C) 2023 The Osprey Authors
+ * All rights reserved.
+ *
+ * This file is part of Osprey.
+ *
+ * Osprey is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU Lesser General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
+ *
+ * Osprey is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
+ * details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#ifndef OSPREY_LIB_MODE_HPP_
+#define OSPREY_LIB_MODE_HPP_
+
+#include <cstdint>
+#include <iostream>
+#include <string>
+
+namespace osprey::lib {
+    enum class Mode : std::uint8_t {
+        Unrecognized = 0,
+        Unset = 1,
+        Regular = 2,
+        Speculative = 3,
+    };
+
+    Mode detect_mode();
+
+    static inline Mode get_detected_mode() {
+        static Mode detected_mode = detect_mode();
+        return detected_mode;
+    }
+
+    static inline bool is_speculative_mode() {
+        return get_detected_mode() == Mode::Speculative;
+    }
+
+    static inline void osprey_fail_perror(std::string message) {
+        /* Think about what to do here? */
+        std::perror(message.c_str());
+        std::exit(1);
+    }
+
+    static inline void osprey_fail(std::string message) {
+        /* Think about what to do here? */
+        std::cerr << message << std::endl;
+        std::exit(1);
+    }
+}
+
+#endif

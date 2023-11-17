@@ -18,6 +18,9 @@
  * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#ifndef OSPREY_LIB_ALLOCATOR_HPP_
+#define OSPREY_LIB_ALLOCATOR_HPP_
+
 #include <cstdlib>
 
 namespace osprey::lib {
@@ -70,3 +73,5 @@ namespace osprey::lib {
      */
     void* content_oblivious_realloc(void* ptr, std::size_t size);
 }
+
+#endif
