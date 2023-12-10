@@ -4,6 +4,11 @@ CXXFLAGS = -std=c++20 -Ofast -DNDEBUG -march=native -gdwarf-4 -I.
 # CXXFLAGS = -std=c++20 -O0 -march=native -ggdb3 -gdwarf-4 -I.
 LDFLAGS = -lboost_program_options
 
+AR = ar
+
+OSPREY_LIB_DIRS = lib
+OSPREY_LIB_SOURCES = $(foreach dir,$(OSPREY_LIB_DIRS),$(wildcard $(dir)/*.cpp))
+
 OSPREY_SRC_DIRS = lib
 OSPREY_CPP_SOURCES = $(foreach dir,$(OSPREY_SRC_DIRS),$(wildcard $(dir)/*.cpp))
 OSPREY_HEADERS = $(foreach dir,$(OSPREY_SRC_DIRS),$(wildcard $(dir)/*.hpp))
@@ -17,6 +22,7 @@ OSPREY_PLAYGROUND_SOURCES = $(wildcard playground/*.cpp)
 OSPREY_PLAYGROUND_NAMES = $(foreach file,$(OSPREY_PLAYGROUND_SOURCES),$(notdir $(basename $(file))))
 
 BINDIR = bin
+OSPREY_LIB_OBJECTS = $(addprefix $(BINDIR)/,$(OSPREY_LIB_SOURCES:.cpp=.o))
 OSPREY_OBJECTS = $(addprefix $(BINDIR)/,$(OSPREY_CPP_SOURCES:.cpp=.o))
 OSPREY_BENCHMARK_EXECUTABLES = $(addprefix $(BINDIR)/,$(OSPREY_BENCHMARK_NAMES))
 OSPREY_TEST_OBJECTS = $(addprefix $(BINDIR)/,$(OSPREY_TEST_SOURCES:.cpp=.o))
@@ -24,11 +30,17 @@ OSPREY_EXECUTABLES = $(addprefix $(BINDIR)/,$(OSPREY_EXECUTABLE_NAMES)) $(addpre
 
 .PHONY: default all test clean format
 
-default: $(OSPREY_EXECUTABLES)
+default: $(OSPREY_EXECUTABLES) $(BINDIR)/libosprey.so
 
-all: $(OSPREY_EXECUTABLES) $(OSPREY_BENCHMARK_EXECUTABLES) test
+all: $(OSPREY_EXECUTABLES) $(BINDIR)/libosprey.so $(BINDIR)/osprey.a $(OSPREY_BENCHMARK_EXECUTABLES) test
 
 test: $(BINDIR)/test
+
+$(BINDIR)/libosprey.so: $(OSPREY_LIB_OBJECTS)
+	$(CXX) $+ -shared -o $(BINDIR)/libosprey.so
+
+$(BINDIR)/osprey.a: $(OSPREY_LIB_OBJECTS)
+	$(AR) rcs $(BINDIR)/osprey.a $+
 
 $(BINDIR)/test: $(OSPREY_OBJECTS) $(OSPREY_TEST_OBJECTS)
 	$(CXX) $+ $(LDFLAGS) -lboost_unit_test_framework -o $@
@@ -41,6 +53,10 @@ $(BINDIR)/%: $(OSPREY_OBJECTS) $(BINDIR)/playground/%.o
 
 $(BINDIR)/%: $(OSPREY_OBJECTS) $(BINDIR)/benchmarks/%.o
 	$(CXX) $+ $(LDFLAGS) -lbenchmark -o $@
+
+$(BINDIR)/lib/%.o: lib/%.cpp $(OSPREY_HEADERS)
+	mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -fPIC -c $< -o $@
 
 $(BINDIR)/%.o: %.cpp $(OSPREY_HEADERS)
 	mkdir -p $(dir $@)
