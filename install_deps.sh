@@ -7,7 +7,7 @@ do
     case $flag in
         --install-osprey-deps)
             sudo apt update
-            sudo apt install -y build-essential clang
+            sudo apt install -y make build-essential clang
             sudo apt install -y libboost-all-dev
             ;;
 
