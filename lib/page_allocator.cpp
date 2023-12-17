@@ -26,13 +26,14 @@
 
 #include <cassert>
 #include <cstdlib>
+#include <memory>
 
 #include "lib/mode.hpp"
 
 namespace osprey::lib {
-    class ContentObliviousPageAllocator {
+    class PageAllocator {
     public:
-        ContentObliviousPageAllocator() {
+        PageAllocator() {
             /* Sanity-check the page size. */
             long detected_page_size = sysconf(_SC_PAGESIZE);
             if (detected_page_size != page_size) {
@@ -54,34 +55,32 @@ namespace osprey::lib {
             assert(reinterpret_cast<std::uintptr_t>(this->memory_region) == content_oblivious_memory_region_base);
 
             this->next_page_to_allocate = content_oblivious_memory_region_base;
-
-            this->aliased_page_fd = memfd_create("osprey_aliased_page", 0);
-            if (this->aliased_page_fd == -1) {
-                osprey_fail_perror("memfd_create");
-            }
-
-            int rv = ftruncate(this->aliased_page_fd, page_size);
-            if (rv != 0) {
-                osprey_fail_perror("ftruncate");
-            }
         }
 
-        ~ContentObliviousPageAllocator() {
+        virtual ~PageAllocator() {
             int rv = munmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
                             content_oblivious_memory_region_size);
             if (rv != 0) {
                 osprey_fail_perror("munmap");
             }
+        }
 
-            if (this->aliased_page_fd != -1) {
-                rv = close(this->aliased_page_fd);
-                if (rv != 0) {
-                    osprey_fail_perror("close");
-                }
+        virtual void* allocate_pages(std::size_t num_pages) = 0;
+
+        void drop_pages(void* ptr, std::size_t num_pages) {
+            if (madvise(ptr, num_pages * page_size, MADV_DONTNEED) == -1) {
+                osprey_fail_perror("madvise(MADV_DONTNEED)");
             }
         }
 
-        void* allocate_regular_page(std::size_t num_pages) {
+    protected:
+        void* memory_region;
+        std::uintptr_t next_page_to_allocate;
+    };
+
+    class RegularPageAllocator final : public PageAllocator {
+    public:
+        void* allocate_pages(std::size_t num_pages) override {
             void* rv = reinterpret_cast<void*>(this->next_page_to_allocate);
 
             void* result = mmap(reinterpret_cast<void*>(this->next_page_to_allocate), num_pages * page_size,
@@ -94,8 +93,30 @@ namespace osprey::lib {
 
             return rv;
         }
+    };
 
-        void* allocate_aliased_page(std::size_t num_pages) {
+    class SpeculativePageAllocator final : public PageAllocator {
+    public:
+        SpeculativePageAllocator() {
+            this->aliased_page_fd = memfd_create("osprey_aliased_page", 0);
+            if (this->aliased_page_fd == -1) {
+                osprey_fail_perror("memfd_create");
+            }
+
+            int rv = ftruncate(this->aliased_page_fd, page_size);
+            if (rv != 0) {
+                osprey_fail_perror("ftruncate");
+            }
+        }
+
+        virtual ~SpeculativePageAllocator() {
+            int rv = close(this->aliased_page_fd);
+            if (rv != 0) {
+                osprey_fail_perror("close");
+            }
+        }
+
+        void* allocate_pages(std::size_t num_pages) override {
             void* rv = reinterpret_cast<void*>(this->next_page_to_allocate);
 
             for (std::size_t i = 0; i != num_pages; i++) {
@@ -112,29 +133,25 @@ namespace osprey::lib {
             return rv;
         }
 
-        void free_page(std::size_t num_pages = 1) {
-            this->next_page_to_allocate -= num_pages * page_size;
-        }
-
     private:
-        void* memory_region;
-        std::uintptr_t next_page_to_allocate;
-
-        /* For aliased pages. */
         int aliased_page_fd;
     };
 
-    static ContentObliviousPageAllocator page_allocator;
-
-    void* content_oblivious_page_allocate(std::size_t num_pages) {
+    static std::unique_ptr<PageAllocator> create_page_allocator() {
         if (is_speculative_mode()) {
-            return page_allocator.allocate_aliased_page(num_pages);
+            return std::make_unique<SpeculativePageAllocator>();
         } else {
-            return page_allocator.allocate_regular_page(num_pages);
+            return std::make_unique<RegularPageAllocator>();
         }
     }
 
-    void content_oblivious_page_free(void* ptr, std::size_t num_pages) {
-        page_allocator.free_page(num_pages);
+    static std::unique_ptr<PageAllocator> page_allocator = create_page_allocator();
+
+    void* content_oblivious_page_allocate(std::size_t num_pages) {
+        return page_allocator->allocate_pages(num_pages);
+    }
+
+    void content_oblivious_page_drop(void* ptr, std::size_t num_pages) {
+        page_allocator->drop_pages(ptr, num_pages);
     }
 }

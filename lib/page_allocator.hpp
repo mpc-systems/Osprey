@@ -39,12 +39,14 @@ namespace osprey::lib {
     void* content_oblivious_page_allocate(std::size_t num_pages);
 
     /**
-     * @brief Frees the most recent pages allocated with
-     * `content_oblivious_page_allocate`.
+     * @brief Drops the contents of pages allocated with
+     * `content_oblivious_page_allocate`, temporariliy freeing them and
+     * reinitializing them upon the next access.
      *
-     * @param num_pages The number of pages to free.
+     * @param ptr The pointer of the first page whose contents to drop.
+     * @param num_pages The number of pages whose contents to drop.
      */
-    void content_oblivious_page_free(std::size_t num_pages);
+    void content_oblivious_page_drop(void* ptr, std::size_t num_pages);
 }
 
 #endif
