@@ -20,6 +20,7 @@
 
 #include "lib/page_allocator.hpp"
 
+#include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -28,41 +29,34 @@
 #include <cstdlib>
 #include <memory>
 
-#include "lib/mode.hpp"
+#include "lib/environment.hpp"
+#include "lib/watcher_setup.hpp"
 
 namespace osprey::lib {
+    static void check_page_size() {
+        /* Sanity-check the page size. */
+        long detected_page_size = sysconf(_SC_PAGESIZE);
+        if (detected_page_size != page_size) {
+            osprey_fail("detected page size is not the expected value");
+        }
+    }
+
     class PageAllocator {
     public:
-        PageAllocator() {
-            /* Sanity-check the page size. */
-            long detected_page_size = sysconf(_SC_PAGESIZE);
-            if (detected_page_size != page_size) {
-                osprey_fail("detected page size is not the expected value");
+        PageAllocator() : next_page_to_allocate(content_oblivious_memory_region_base) {
+            check_page_size();
+
+            if (is_programmed_mode() || is_speculative_mode()) {
+                try {
+                    this->watcher_setup = std::make_unique<PageFaultWatcherSetup>();
+                    this->watcher_setup->send_on_unix_socket(parent_comm_fd);
+                } catch (std::system_error& se) {
+                    osprey_fail(se.what());
+                }
             }
-
-            /*
-             * Reserve the entire mapping up front. Guarantees that the
-             * kernel won't use this part of the address space to satisfy
-             * any other allocation.
-             */
-            this->memory_region = mmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
-                                       content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
-                                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
-            if (this->memory_region == MAP_FAILED) {
-                osprey_fail_perror("mmap");
-            }
-
-            assert(reinterpret_cast<std::uintptr_t>(this->memory_region) == content_oblivious_memory_region_base);
-
-            this->next_page_to_allocate = content_oblivious_memory_region_base;
         }
 
         virtual ~PageAllocator() {
-            int rv = munmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
-                            content_oblivious_memory_region_size);
-            if (rv != 0) {
-                osprey_fail_perror("munmap");
-            }
         }
 
         virtual void* allocate_pages(std::size_t num_pages) = 0;
@@ -74,22 +68,65 @@ namespace osprey::lib {
         }
 
     protected:
+        void create_anonymous_mapping() {
+            /*
+             * Reserve the entire mapping up front. Guarantees that the
+             * kernel won't use this part of the address space to satisfy
+             * any other allocation.
+             *
+             * We need MAP_SHARED for userfaultfd to work.
+             */
+            this->memory_region = mmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
+                                       content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
+                                       MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
+            if (this->memory_region == MAP_FAILED) {
+                osprey_fail_perror("mmap");
+            }
+
+            assert(reinterpret_cast<std::uintptr_t>(this->memory_region) == content_oblivious_memory_region_base);
+        }
+
+        void unmap_region() {
+            int rv = munmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
+                            content_oblivious_memory_region_size);
+            if (rv != 0) {
+                osprey_fail_perror("munmap");
+            }
+        }
+
         void* memory_region;
         std::uintptr_t next_page_to_allocate;
+        std::unique_ptr<PageFaultWatcherSetup> watcher_setup;
     };
 
     class RegularPageAllocator final : public PageAllocator {
     public:
+        RegularPageAllocator() {
+            this->create_anonymous_mapping();
+        }
+
+        virtual ~RegularPageAllocator() {
+            this->unmap_region();
+        }
+
         void* allocate_pages(std::size_t num_pages) override {
             void* rv = reinterpret_cast<void*>(this->next_page_to_allocate);
 
             void* result = mmap(reinterpret_cast<void*>(this->next_page_to_allocate), num_pages * page_size,
-                                PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+                                PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
             if (result == MAP_FAILED) {
                 osprey_fail_perror("allocate_regular_page -> mmap");
             }
             assert(result == reinterpret_cast<void*>(this->next_page_to_allocate));
             this->next_page_to_allocate += num_pages * page_size;
+
+            if (this->watcher_setup != nullptr) {
+                try {
+                    this->watcher_setup->watch_virtual_address_range(rv, num_pages * page_size);
+                } catch (std::system_error& se) {
+                    osprey_fail(se.what());
+                }
+            }
 
             return rv;
         }
@@ -98,6 +135,8 @@ namespace osprey::lib {
     class SpeculativePageAllocator final : public PageAllocator {
     public:
         SpeculativePageAllocator() {
+            this->create_anonymous_mapping();
+
             this->aliased_page_fd = memfd_create("osprey_aliased_page", 0);
             if (this->aliased_page_fd == -1) {
                 osprey_fail_perror("memfd_create");
@@ -110,8 +149,9 @@ namespace osprey::lib {
         }
 
         virtual ~SpeculativePageAllocator() {
-            int rv = close(this->aliased_page_fd);
-            if (rv != 0) {
+            this->unmap_region();
+
+            if (close(this->aliased_page_fd) != 0) {
                 osprey_fail_perror("close");
             }
         }
@@ -122,12 +162,20 @@ namespace osprey::lib {
             for (std::size_t i = 0; i != num_pages; i++) {
                 void* result =
                     mmap(reinterpret_cast<void*>(this->next_page_to_allocate), page_size, PROT_READ | PROT_WRITE,
-                         MAP_SHARED_VALIDATE | MAP_FIXED | MAP_LOCKED | MAP_NORESERVE, this->aliased_page_fd, 0);
+                         MAP_SHARED_VALIDATE | MAP_FIXED | MAP_NORESERVE, this->aliased_page_fd, 0);
                 if (result == MAP_FAILED) {
                     osprey_fail_perror("allocate_aliased_page -> mmap");
                 }
                 assert(result == reinterpret_cast<void*>(this->next_page_to_allocate));
                 this->next_page_to_allocate += page_size;
+            }
+
+            if (this->watcher_setup != nullptr) {
+                try {
+                    this->watcher_setup->watch_virtual_address_range(rv, num_pages * page_size);
+                } catch (std::system_error& se) {
+                    osprey_fail(se.what());
+                }
             }
 
             return rv;

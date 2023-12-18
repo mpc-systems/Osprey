@@ -18,7 +18,7 @@
  * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "lib/mode.hpp"
+#include "lib/environment.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -28,8 +28,8 @@ namespace osprey::lib {
         const char* mode_env_string = std::getenv("OSPREY_MODE");
         if (mode_env_string == nullptr) {
             return Mode::Unset;
-        } else if (std::strcmp(mode_env_string, "REGULAR") == 0) {
-            return Mode::Regular;
+        } else if (std::strcmp(mode_env_string, "PROGRAMMED") == 0) {
+            return Mode::Programmed;
         } else if (std::strcmp(mode_env_string, "SPECULATIVE") == 0) {
             return Mode::Speculative;
         } else {

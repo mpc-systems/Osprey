@@ -18,18 +18,20 @@
  * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef OSPREY_LIB_MODE_HPP_
-#define OSPREY_LIB_MODE_HPP_
+#ifndef OSPREY_LIB_ENVIRONMENT_HPP_
+#define OSPREY_LIB_ENVIRONMENT_HPP_
 
 #include <cstdint>
 #include <iostream>
 #include <string>
 
 namespace osprey::lib {
+    static constexpr const int parent_comm_fd = 162;
+
     enum class Mode : std::uint8_t {
         Unrecognized = 0,
         Unset = 1,
-        Regular = 2,
+        Programmed = 2,
         Speculative = 3,
     };
 
@@ -42,6 +44,10 @@ namespace osprey::lib {
 
     static inline bool is_speculative_mode() {
         return get_detected_mode() == Mode::Speculative;
+    }
+
+    static inline bool is_programmed_mode() {
+        return get_detected_mode() == Mode::Programmed;
     }
 
     static inline void osprey_fail_perror(std::string message) {

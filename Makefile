@@ -9,7 +9,7 @@ AR = ar
 OSPREY_LIB_DIRS = lib
 OSPREY_LIB_SOURCES = $(foreach dir,$(OSPREY_LIB_DIRS),$(wildcard $(dir)/*.cpp))
 
-OSPREY_SRC_DIRS = lib
+OSPREY_SRC_DIRS = lib memprog
 OSPREY_CPP_SOURCES = $(foreach dir,$(OSPREY_SRC_DIRS),$(wildcard $(dir)/*.cpp))
 OSPREY_HEADERS = $(foreach dir,$(OSPREY_SRC_DIRS),$(wildcard $(dir)/*.hpp))
 

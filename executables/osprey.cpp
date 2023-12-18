@@ -18,6 +18,9 @@
  * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <fcntl.h>
+#include <sys/eventfd.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -26,6 +29,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <thread>
+
+#include "lib/environment.hpp"
+#include "lib/page_allocator.hpp"
+#include "memprog/watcher.hpp"
 
 namespace po = boost::program_options;
 
@@ -37,12 +45,28 @@ struct OspreyConfig {
     char** program_argv;
 };
 
+struct SpeculativeProcessInfo {
+    pid_t child_pid;
+    int child_comm_fd;
+    int exit_fd;
+    std::thread backing_thread;
+};
+
 void print_usage(const char* osprey_name) {
     std::cout << "Usage: " << osprey_name << " [options] [target program invocation and arguments]" << std::endl;
     std::cout << "Hint: use the '--help' option for a description of the available options" << std::endl;
 }
 
-pid_t launch_speculative_process(int program_argc, char** program_argv) {
+void launch_speculative_process(SpeculativeProcessInfo& speculative_info, int program_argc, char** program_argv) {
+    /* For parent-child communication. */
+    int comm_fd[2];
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, comm_fd) == -1) {
+        std::perror("socketpair");
+        std::exit(EXIT_FAILURE);
+    }
+
+    int child_comm_fd = comm_fd[0];
+
     pid_t child_pid = fork();
     if (child_pid == 0) {
         /* Set speculative mode for the spawned process. */
@@ -51,18 +75,58 @@ pid_t launch_speculative_process(int program_argc, char** program_argv) {
             std::exit(EXIT_FAILURE);
         }
 
-        /* TODO: anything needed here to set up userfaultfd? */
+        /* Set up communication with parent. */
+        close(comm_fd[0]);
+        if (fcntl(osprey::lib::parent_comm_fd, F_GETFD) != -1 || errno != EBADF) {
+            std::cerr << "Fatal error: existing file descriptor conflicts with osprey::lib::parent_comm_fd"
+                      << std::endl;
+            std::exit(EXIT_FAILURE);
+        }
+        if (dup2(comm_fd[1], osprey::lib::parent_comm_fd) == -1) {
+            std::perror("dup2");
+            std::exit(EXIT_FAILURE);
+        }
+        close(comm_fd[1]);
+
+        // {
+        //     /* Quick experiment */
+        //     // void* test = osprey::lib::content_oblivious_page_allocate(1);
+        //     std::uint8_t* test = reinterpret_cast<std::uint8_t*>(osprey::lib::content_oblivious_memory_region_base);
+        //     std::fill(&test[0], &test[UINT64_C(2) << 30], 0xb4);
+        //     std::cout << "About to rescan..." << std::endl;
+        //     std::fill(&test[0], &test[UINT64_C(2) << 30], 0xa5);
+        //     std::cout << "Value on page 0 is: " << static_cast<int>(test[0]) << std::endl;
+        //     std::cout << "Value on page 1 is: " << static_cast<int>(test[4096]) << std::endl;
+        //     std::cout << "Value on last page is: " << static_cast<int>(test[(UINT64_C(2) << 30) - 1]) << std::endl;
+        // }
 
         int rv = execvp(program_argv[0], program_argv);
         (void) rv;
         std::cout << "Could not start target program \"" << program_argv[0] << "\": " << std::strerror(errno)
                   << std::endl;
         std::exit(EXIT_FAILURE);
-    } else if (child_pid == -1) {
+    } else if (child_pid > 0) {
+        close(comm_fd[1]);
+
+        speculative_info.child_pid = child_pid;
+        speculative_info.child_comm_fd = child_comm_fd;
+
+        return;
+    } else {
         std::perror("fork");
         std::exit(EXIT_FAILURE);
     }
-    return child_pid;
+    __builtin_unreachable();
+}
+
+void speculative_backing_thread_function(const SpeculativeProcessInfo& speculative_info) {
+    osprey::memprog::PageFaultWatcher child_watcher =
+        osprey::memprog::PageFaultWatcher::receive_from_unix_socket(speculative_info.child_comm_fd);
+
+    child_watcher.print_faults(speculative_info.exit_fd);
+
+    /* No more communication with the child is necessary. */
+    close(speculative_info.child_comm_fd);
 }
 
 int speculate_only(OspreyConfig& config) {
@@ -72,11 +136,37 @@ int speculate_only(OspreyConfig& config) {
         return EXIT_FAILURE;
     }
 
-    pid_t child_pid = launch_speculative_process(config.program_argc, config.program_argv);
+    SpeculativeProcessInfo speculative_info;
+
+    launch_speculative_process(speculative_info, config.program_argc, config.program_argv);
+    speculative_info.exit_fd = eventfd(0, EFD_NONBLOCK);
+    if (speculative_info.exit_fd == -1) {
+        std::perror("eventfd");
+        return EXIT_FAILURE;
+    }
+    speculative_info.backing_thread = std::thread([&speculative_info]() {
+        speculative_backing_thread_function(speculative_info);
+    });
 
     int child_status;
-    if (waitpid(child_pid, &child_status, 0) != child_pid) {
+    if (waitpid(speculative_info.child_pid, &child_status, 0) != speculative_info.child_pid) {
         std::perror("waitpid");
+        return EXIT_FAILURE;
+    }
+
+    /* Child has exited; now signal for the backing thread to exit, and wait for it to do so. */
+    {
+        const constexpr std::uint64_t one = 1;
+        if (write(speculative_info.exit_fd, &one, sizeof(one)) == -1) {
+            std::perror("write");
+            return EXIT_FAILURE;
+        }
+    }
+    speculative_info.backing_thread.join();
+
+    /* Some additional cleanup. */
+    if (close(speculative_info.exit_fd) != 0) {
+        std::perror("close");
         return EXIT_FAILURE;
     }
 
