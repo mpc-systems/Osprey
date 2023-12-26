@@ -112,12 +112,12 @@ namespace osprey::lib {
         void* allocate_pages(std::size_t num_pages) override {
             void* rv = reinterpret_cast<void*>(this->next_page_to_allocate);
 
-            void* result = mmap(reinterpret_cast<void*>(this->next_page_to_allocate), num_pages * page_size,
-                                PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
-            if (result == MAP_FAILED) {
-                osprey_fail_perror("allocate_regular_page -> mmap");
-            }
-            assert(result == reinterpret_cast<void*>(this->next_page_to_allocate));
+            // void* result = mmap(reinterpret_cast<void*>(this->next_page_to_allocate), num_pages * page_size,
+            //                     PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+            // if (result == MAP_FAILED) {
+            //     osprey_fail_perror("allocate_regular_page -> mmap");
+            // }
+            // assert(result == reinterpret_cast<void*>(this->next_page_to_allocate));
             this->next_page_to_allocate += num_pages * page_size;
 
             if (this->watcher_setup != nullptr) {
@@ -137,9 +137,18 @@ namespace osprey::lib {
         SpeculativePageAllocator() {
             this->create_anonymous_mapping();
 
-            this->aliased_page_fd = memfd_create("osprey_aliased_page", 0);
+            // this->aliased_page_fd = memfd_create("osprey_aliased_page", 0);
+            // if (this->aliased_page_fd == -1) {
+            //     osprey_fail_perror("memfd_create");
+            // }
+
+            /*
+             * Has to be a shared-memory mapping for userfaultfd, yet a file-backed mapping
+             * for process_madvise. This is the remaining solution.
+             */
+            this->aliased_page_fd = open("/dev/shm", O_TMPFILE | O_RDWR, S_IRUSR | S_IWUSR);
             if (this->aliased_page_fd == -1) {
-                osprey_fail_perror("memfd_create");
+                osprey_fail_perror("open(\".\", O_TMPFILE | O_RDWR, S_IRUSR | S_IWUSR)");
             }
 
             int rv = ftruncate(this->aliased_page_fd, page_size);

@@ -24,13 +24,14 @@
 #include <cstdlib>
 
 #include "lib/watcher_setup.hpp"
+#include "memprog/handler.hpp"
 
 namespace osprey::memprog {
     class PageFaultWatcher : public lib::PageFaultWatcherSetup {
     public:
         static PageFaultWatcher receive_from_unix_socket(int unix_fd);
 
-        void print_faults(int exit_fd);
+        void watch_faults(int exit_fd, AccessHandler& next_handler);
 
     private:
         static constexpr const std::size_t userfaultfd_batch_size = 8;

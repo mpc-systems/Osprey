@@ -65,7 +65,7 @@ namespace osprey::memprog {
         return PageFaultWatcher(fault_fd);
     }
 
-    void PageFaultWatcher::print_faults(int exit_fd) {
+    void PageFaultWatcher::watch_faults(int exit_fd, AccessHandler& next_handler) {
         struct pollfd poll_fds[2];
         poll_fds[0].fd = this->fault_fd;
         poll_fds[0].events = POLLIN;
@@ -104,10 +104,7 @@ namespace osprey::memprog {
                                                  std::to_string(static_cast<int>(msg.event)));
                     }
 
-                    {
-                        boost::io::ios_flags_saver ifs(std::cout);
-                        std::cout << "Page fault: " << std::hex << msg.arg.pagefault.address << std::endl;
-                    }
+                    next_handler.handle_access(msg.arg.pagefault.address);
 
                     if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {
                         struct uffdio_continue continue_info;
@@ -118,7 +115,7 @@ namespace osprey::memprog {
                         if (ioctl(this->fault_fd, UFFDIO_CONTINUE, &continue_info) == -1) {
                             if (errno == ESRCH) {
                                 /* Process exited. */
-                                return;
+                                goto exit;
                             } else {
                                 throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
                             }
@@ -132,7 +129,7 @@ namespace osprey::memprog {
                         if (ioctl(this->fault_fd, UFFDIO_ZEROPAGE, &zeropage_info) == -1) {
                             if (errno == ESRCH) {
                                 /* Process exited. */
-                                return;
+                                goto exit;
                             } else {
                                 throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
                             }
@@ -142,8 +139,11 @@ namespace osprey::memprog {
             }
             if (poll_fds[1].revents != 0) {
                 /* Exit signal */
-                return;
+                goto exit;
             }
         }
+
+    exit:
+        next_handler.finish();
     }
 }

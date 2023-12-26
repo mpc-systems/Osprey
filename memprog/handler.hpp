@@ -1,0 +1,68 @@
+/*
+ * Copyright (C) 2023 The Osprey Authors
+ * All rights reserved.
+ *
+ * This file is part of Osprey.
+ *
+ * Osprey is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU Lesser General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
+ *
+ * Osprey is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
+ * details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#ifndef OSPREY_MEMPROG_HANDLER_HPP_
+#define OSPREY_MEMPROG_HANDLER_HPP_
+
+#include <cstdint>
+#include <ostream>
+#include <string>
+
+namespace osprey::memprog {
+    class AccessHandler {
+    public:
+        virtual void handle_access(std::uintptr_t page_address) = 0;
+        virtual void finish() = 0;
+    };
+
+    class NoOpSinkHandler final : public AccessHandler {
+    public:
+        NoOpSinkHandler();
+
+        void handle_access(std::uintptr_t page_access) override;
+        void finish() override;
+    };
+
+    class DebugAccessHandler final : public AccessHandler {
+    public:
+        DebugAccessHandler(const std::string& name, AccessHandler& next_handler);
+
+        void handle_access(std::uintptr_t page_address) override;
+        void finish() override;
+
+    private:
+        std::string label;
+        AccessHandler& next;
+    };
+
+    class WriteAccessHandler final : public AccessHandler {
+    public:
+        WriteAccessHandler(std::ostream& output_stream, AccessHandler& next_handler);
+
+        void handle_access(std::uintptr_t page_address) override;
+        void finish() override;
+
+    private:
+        std::ostream& output;
+        AccessHandler& next;
+    };
+}
+
+#endif

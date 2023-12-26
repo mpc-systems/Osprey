@@ -13,7 +13,7 @@
 
 namespace osprey::lib {
     PageFaultWatcherSetup::PageFaultWatcherSetup() {
-        this->fault_fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK);
+        this->fault_fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK | UFFD_USER_MODE_ONLY);
         if (this->fault_fd == -1) {
             throw std::system_error(errno, std::generic_category(), "syscall(SYS_userfaultfd)");
         }

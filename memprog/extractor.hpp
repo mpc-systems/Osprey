@@ -1,0 +1,48 @@
+/*
+ * Copyright (C) 2023 The Osprey Authors
+ * All rights reserved.
+ *
+ * This file is part of Osprey.
+ *
+ * Osprey is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU Lesser General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
+ *
+ * Osprey is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
+ * details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#ifndef OSPREY_MEMPROG_EXTRACTOR_HPP_
+#define OSPREY_MEMPROG_EXTRACTOR_HPP_
+
+#include <sys/uio.h>
+
+#include <cstdint>
+#include <vector>
+
+#include "memprog/handler.hpp"
+
+namespace osprey::memprog {
+    class MicrosetExtractor final : public AccessHandler {
+    public:
+        MicrosetExtractor(int target_process_fd, std::size_t microset_size, AccessHandler& next_handler);
+        void handle_access(std::uintptr_t page_address) override;
+        void finish() override;
+
+    private:
+        void drain_microset();
+
+        std::vector<struct iovec> current_microset;
+        int target_fd;
+        std::size_t max_microset_size;
+        AccessHandler& next;
+    };
+}
+
+#endif
