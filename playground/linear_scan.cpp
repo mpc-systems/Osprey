@@ -27,7 +27,7 @@
 
 int main(int argc, char** argv) {
     if (argc != 3) {
-        std::cout << argv[0] << " num_pages num_scans" << std::endl;
+        std::cout << argv[0] << "num_pages num_scans" << std::endl;
         return EXIT_FAILURE;
     }
 
@@ -38,7 +38,6 @@ int main(int argc, char** argv) {
     volatile std::uint8_t* data = reinterpret_cast<volatile std::uint8_t*>(pages);
 
     for (std::size_t i = 0; i != num_scans; i++) {
-        std::cout << "Scan #" << (i + 1) << "..." << std::endl;
         std::uint8_t write_value;
         switch (i & 0x3) {
         case 0x0:
