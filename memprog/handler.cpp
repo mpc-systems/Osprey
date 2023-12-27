@@ -20,12 +20,41 @@
 
 #include "memprog/handler.hpp"
 
+#include <unistd.h>
+
 #include <boost/io/ios_state.hpp>
 #include <iomanip>
 #include <iostream>
 #include <string>
+#include <system_error>
 
 namespace osprey::memprog {
+    void read_accesses(int input_fd, AccessHandler& handler) {
+        std::uint8_t buffer[sizeof(std::uintptr_t)];
+        for (;;) {
+            ssize_t bytes_read = 0;
+            do {
+                ssize_t rv = read(input_fd, &buffer[bytes_read], sizeof(buffer) - bytes_read);
+                if (rv == 0) {
+                    goto finished;
+                } else if (rv < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    throw std::system_error(errno, std::generic_category(), "read");
+                } else {
+                    bytes_read += rv;
+                }
+            } while (bytes_read < sizeof(buffer));
+
+            std::uintptr_t* page_access_ptr = reinterpret_cast<std::uintptr_t*>(&buffer[0]);
+            handler.handle_access(*page_access_ptr);
+        }
+
+    finished:
+        handler.finish();
+    }
+
     NoOpSinkHandler::NoOpSinkHandler() {
     }
 
@@ -55,17 +84,43 @@ namespace osprey::memprog {
         this->next.finish();
     }
 
-    WriteAccessHandler::WriteAccessHandler(std::ostream& output_stream, AccessHandler& next_handler)
+    OutputAccessHandler::OutputAccessHandler(int output_fd, AccessHandler& next_handler)
+        : fd(output_fd), next(next_handler) {
+    }
+
+    void OutputAccessHandler::handle_access(std::uintptr_t page_access) {
+        const char* page_access_bytes = reinterpret_cast<char*>(&page_access);
+
+        {
+            ssize_t written = 0;
+            do {
+                ssize_t rv = write(this->fd, &page_access_bytes[written], sizeof(page_access) - written);
+                if (rv < 0) {
+                    throw std::system_error(errno, std::generic_category(), "write");
+                }
+                written += rv;
+            } while (written < sizeof(page_access));
+        }
+
+        this->next.handle_access(page_access);
+    }
+
+    void OutputAccessHandler::finish() {
+        close(this->fd);
+        this->next.finish();
+    }
+
+    OutputStreamAccessHandler::OutputStreamAccessHandler(std::ostream& output_stream, AccessHandler& next_handler)
         : output(output_stream), next(next_handler) {
     }
 
-    void WriteAccessHandler::handle_access(std::uintptr_t page_access) {
+    void OutputStreamAccessHandler::handle_access(std::uintptr_t page_access) {
         const char* page_access_bytes = reinterpret_cast<char*>(&page_access);
         this->output.write(page_access_bytes, sizeof(page_access));
         this->next.handle_access(page_access);
     }
 
-    void WriteAccessHandler::finish() {
+    void OutputStreamAccessHandler::finish() {
         this->output.flush();
         this->next.finish();
     }

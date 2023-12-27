@@ -32,6 +32,8 @@ namespace osprey::memprog {
         virtual void finish() = 0;
     };
 
+    void read_accesses(int input_fd, AccessHandler& handler);
+
     class NoOpSinkHandler final : public AccessHandler {
     public:
         NoOpSinkHandler();
@@ -52,9 +54,21 @@ namespace osprey::memprog {
         AccessHandler& next;
     };
 
-    class WriteAccessHandler final : public AccessHandler {
+    class OutputAccessHandler final : public AccessHandler {
     public:
-        WriteAccessHandler(std::ostream& output_stream, AccessHandler& next_handler);
+        OutputAccessHandler(int output_fd, AccessHandler& next_handler);
+
+        void handle_access(std::uintptr_t page_address) override;
+        void finish() override;
+
+    private:
+        int fd;
+        AccessHandler& next;
+    };
+
+    class OutputStreamAccessHandler final : public AccessHandler {
+    public:
+        OutputStreamAccessHandler(std::ostream& output_stream, AccessHandler& next_handler);
 
         void handle_access(std::uintptr_t page_address) override;
         void finish() override;

@@ -36,36 +36,40 @@
 #include "lib/page_allocator.hpp"
 
 namespace osprey::memprog {
-    PageFaultWatcher::PageFaultWatcher(int userfaultfd_fd) : PageFaultWatcherSetup(userfaultfd_fd) {
+    PageFaultWatcher::PageFaultWatcher() {
+        this->fault_fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK | UFFD_USER_MODE_ONLY);
+        if (this->fault_fd == -1) {
+            throw std::system_error(errno, std::generic_category(), "syscall(SYS_userfaultfd)");
+        }
+
+        struct uffdio_api api_info;
+        api_info.api = UFFD_API;
+        api_info.features = UFFD_FEATURE_MISSING_SHMEM | UFFD_FEATURE_MINOR_SHMEM;
+        if (ioctl(this->fault_fd, UFFDIO_API, &api_info) != 0) {
+            close(this->fault_fd);
+            throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_API)");
+        }
     }
 
-    PageFaultWatcher PageFaultWatcher::receive_from_unix_socket(int unix_fd) {
-        struct msghdr msg = {0};
-
-        std::uint8_t ancillary_buffer[CMSG_SPACE(sizeof(int))];
-        std::fill(&ancillary_buffer[0], &ancillary_buffer[sizeof(ancillary_buffer)], 0x00);
-
-        msg.msg_control = ancillary_buffer;
-        msg.msg_controllen = sizeof(ancillary_buffer);
-
-        if (recvmsg(unix_fd, &msg, 0) == -1) {
-            throw std::system_error(errno, std::generic_category(), "recvmsg");
-        }
-
-        struct cmsghdr* control_msg = CMSG_FIRSTHDR(&msg);
-        if (control_msg == nullptr) {
-            throw std::runtime_error("expected file descriptor, but no control data found");
-        }
-        if (control_msg->cmsg_len != CMSG_LEN(sizeof(int))) {
-            throw std::runtime_error("expected file descriptor, but control data has unexpected_length " +
-                                     std::to_string(control_msg->cmsg_len));
-        }
-
-        int fault_fd = *reinterpret_cast<int*>(CMSG_DATA(control_msg));
-        return PageFaultWatcher(fault_fd);
+    PageFaultWatcher::PageFaultWatcher(int userfaultfd_fd) : fault_fd(userfaultfd_fd) {
     }
 
-    void PageFaultWatcher::watch_faults(int exit_fd, AccessHandler& next_handler) {
+    PageFaultWatcher::~PageFaultWatcher() {
+        close(this->fault_fd);
+    }
+
+    void PageFaultWatcher::watch_virtual_address_range(void* address, std::size_t length) {
+        struct uffdio_register register_info;
+        register_info.range.start = reinterpret_cast<std::uintptr_t>(address);
+        register_info.range.len = length;
+        register_info.mode = UFFDIO_REGISTER_MODE_MISSING | UFFDIO_REGISTER_MODE_MINOR;
+        if (ioctl(this->fault_fd, UFFDIO_REGISTER, &register_info) != 0) {
+            close(this->fault_fd);
+            throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_REGISTER)");
+        }
+    }
+
+    void PageFaultWatcher::handle_accesses(int exit_fd, AccessHandler& next_handler) {
         struct pollfd poll_fds[2];
         poll_fds[0].fd = this->fault_fd;
         poll_fds[0].events = POLLIN;
@@ -145,5 +149,51 @@ namespace osprey::memprog {
 
     exit:
         next_handler.finish();
+    }
+
+    void PageFaultWatcher::send_on_unix_socket(int unix_fd) {
+        struct msghdr msg = {0};
+
+        std::uint8_t ancillary_buffer[CMSG_SPACE(sizeof(this->fault_fd))];
+        std::fill(&ancillary_buffer[0], &ancillary_buffer[sizeof(ancillary_buffer)], 0x00);
+
+        msg.msg_control = ancillary_buffer;
+        msg.msg_controllen = sizeof(ancillary_buffer);
+
+        struct cmsghdr* control_msg = CMSG_FIRSTHDR(&msg);
+        control_msg->cmsg_len = CMSG_LEN(sizeof(this->fault_fd));
+        control_msg->cmsg_level = SOL_SOCKET;
+        control_msg->cmsg_type = SCM_RIGHTS;
+        *reinterpret_cast<int*>(CMSG_DATA(control_msg)) = this->fault_fd;
+
+        if (sendmsg(unix_fd, &msg, 0) == -1) {
+            throw std::system_error(errno, std::generic_category(), "sendmsg");
+        }
+    }
+
+    PageFaultWatcher PageFaultWatcher::receive_from_unix_socket(int unix_fd) {
+        struct msghdr msg = {0};
+
+        std::uint8_t ancillary_buffer[CMSG_SPACE(sizeof(int))];
+        std::fill(&ancillary_buffer[0], &ancillary_buffer[sizeof(ancillary_buffer)], 0x00);
+
+        msg.msg_control = ancillary_buffer;
+        msg.msg_controllen = sizeof(ancillary_buffer);
+
+        if (recvmsg(unix_fd, &msg, 0) == -1) {
+            throw std::system_error(errno, std::generic_category(), "recvmsg");
+        }
+
+        struct cmsghdr* control_msg = CMSG_FIRSTHDR(&msg);
+        if (control_msg == nullptr) {
+            throw std::runtime_error("expected file descriptor, but no control data found");
+        }
+        if (control_msg->cmsg_len != CMSG_LEN(sizeof(int))) {
+            throw std::runtime_error("expected file descriptor, but control data has unexpected_length " +
+                                     std::to_string(control_msg->cmsg_len));
+        }
+
+        int fault_fd = *reinterpret_cast<int*>(CMSG_DATA(control_msg));
+        return PageFaultWatcher(fault_fd);
     }
 }

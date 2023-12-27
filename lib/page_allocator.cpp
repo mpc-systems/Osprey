@@ -21,6 +21,7 @@
 #include "lib/page_allocator.hpp"
 
 #include <fcntl.h>
+#include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -28,9 +29,13 @@
 #include <cassert>
 #include <cstdlib>
 #include <memory>
+#include <system_error>
+#include <thread>
 
 #include "lib/environment.hpp"
-#include "lib/watcher_setup.hpp"
+#include "memprog/extractor.hpp"
+#include "memprog/handler.hpp"
+#include "memprog/watcher.hpp"
 
 namespace osprey::lib {
     static void check_page_size() {
@@ -46,10 +51,11 @@ namespace osprey::lib {
         PageAllocator() : next_page_to_allocate(content_oblivious_memory_region_base) {
             check_page_size();
 
-            if (is_programmed_mode() || is_speculative_mode()) {
+            const Environment& env = Environment::get();
+            if (env.is_programmed_mode() || env.is_speculative_mode()) {
                 try {
-                    this->watcher_setup = std::make_unique<PageFaultWatcherSetup>();
-                    this->watcher_setup->send_on_unix_socket(parent_comm_fd);
+                    this->watcher = std::make_unique<memprog::PageFaultWatcher>();
+                    // this->watcher->send_on_unix_socket(parent_comm_fd);
                 } catch (std::system_error& se) {
                     osprey_fail(se.what());
                 }
@@ -96,7 +102,7 @@ namespace osprey::lib {
 
         void* memory_region;
         std::uintptr_t next_page_to_allocate;
-        std::unique_ptr<PageFaultWatcherSetup> watcher_setup;
+        std::unique_ptr<memprog::PageFaultWatcher> watcher;
     };
 
     class RegularPageAllocator final : public PageAllocator {
@@ -120,9 +126,9 @@ namespace osprey::lib {
             // assert(result == reinterpret_cast<void*>(this->next_page_to_allocate));
             this->next_page_to_allocate += num_pages * page_size;
 
-            if (this->watcher_setup != nullptr) {
+            if (this->watcher != nullptr) {
                 try {
-                    this->watcher_setup->watch_virtual_address_range(rv, num_pages * page_size);
+                    this->watcher->watch_virtual_address_range(rv, num_pages * page_size);
                 } catch (std::system_error& se) {
                     osprey_fail(se.what());
                 }
@@ -144,7 +150,7 @@ namespace osprey::lib {
 
             /*
              * Has to be a shared-memory mapping for userfaultfd, yet a file-backed mapping
-             * for process_madvise. This is the remaining solution.
+             * for madvise. This is the remaining solution.
              */
             this->aliased_page_fd = open("/dev/shm", O_TMPFILE | O_RDWR, S_IRUSR | S_IWUSR);
             if (this->aliased_page_fd == -1) {
@@ -155,9 +161,13 @@ namespace osprey::lib {
             if (rv != 0) {
                 osprey_fail_perror("ftruncate");
             }
+
+            this->spawn_fault_handler_thread();
         }
 
         virtual ~SpeculativePageAllocator() {
+            this->exit_fault_handler_thread();
+
             this->unmap_region();
 
             if (close(this->aliased_page_fd) != 0) {
@@ -179,9 +189,9 @@ namespace osprey::lib {
                 this->next_page_to_allocate += page_size;
             }
 
-            if (this->watcher_setup != nullptr) {
+            if (this->watcher != nullptr) {
                 try {
-                    this->watcher_setup->watch_virtual_address_range(rv, num_pages * page_size);
+                    this->watcher->watch_virtual_address_range(rv, num_pages * page_size);
                 } catch (std::system_error& se) {
                     osprey_fail(se.what());
                 }
@@ -191,11 +201,46 @@ namespace osprey::lib {
         }
 
     private:
+        void fault_handler_thread() {
+            const Environment& env = Environment::get();
+
+            try {
+                memprog::NoOpSinkHandler no_op_handler;
+                memprog::OutputAccessHandler output_handler(parent_comm_fd, no_op_handler);
+                memprog::MicrosetExtractor microset_extractor(-1, env.get_window_size(), output_handler);
+                this->watcher->handle_accesses(this->fault_handler_exit_fd, microset_extractor);
+            } catch (std::system_error& se) {
+                osprey_fail(se.what());
+            }
+        }
+
+        void spawn_fault_handler_thread() {
+            this->fault_handler_exit_fd = eventfd(0, EFD_NONBLOCK);
+            if (this->fault_handler_exit_fd == -1) {
+                osprey_fail_perror("eventfd");
+            }
+            this->fault_handler = std::thread(&SpeculativePageAllocator::fault_handler_thread, this);
+        }
+
+        void exit_fault_handler_thread() {
+            {
+                const constexpr std::uint64_t one = 1;
+                if (write(this->fault_handler_exit_fd, &one, sizeof(one)) == -1) {
+                    osprey_fail_perror("write");
+                }
+            }
+            this->fault_handler.join();
+            close(this->fault_handler_exit_fd);
+        }
+
         int aliased_page_fd;
+
+        std::thread fault_handler;
+        int fault_handler_exit_fd;
     };
 
     static std::unique_ptr<PageAllocator> create_page_allocator() {
-        if (is_speculative_mode()) {
+        if (Environment::get().is_speculative_mode()) {
             return std::make_unique<SpeculativePageAllocator>();
         } else {
             return std::make_unique<RegularPageAllocator>();

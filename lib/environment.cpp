@@ -22,6 +22,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 namespace osprey::lib {
     Mode detect_mode() {
@@ -35,5 +36,24 @@ namespace osprey::lib {
         } else {
             return Mode::Unrecognized;
         }
+    }
+
+    std::size_t detect_window_size() {
+        const char* window_size_env_string = std::getenv("OSPREY_WINDOW_SIZE");
+        if (window_size_env_string == nullptr) {
+            return 0;
+        } else {
+            return static_cast<std::size_t>(std::stoull(window_size_env_string));
+        }
+    }
+
+    Environment::Environment() {
+        this->mode = detect_mode();
+        this->window_size = detect_window_size();
+    }
+
+    const Environment& Environment::get() {
+        static Environment detected_environment;
+        return detected_environment;
     }
 }

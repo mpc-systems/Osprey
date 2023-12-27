@@ -23,20 +23,26 @@
 
 #include <cstdlib>
 
-#include "lib/watcher_setup.hpp"
 #include "memprog/handler.hpp"
 
 namespace osprey::memprog {
-    class PageFaultWatcher : public lib::PageFaultWatcherSetup {
+    class PageFaultWatcher {
     public:
+        PageFaultWatcher();
+        virtual ~PageFaultWatcher();
+
+        void watch_virtual_address_range(void* address, std::size_t length);
+        void handle_accesses(int exit_fd, AccessHandler& next_handler);
+
+        void send_on_unix_socket(int unix_fd);
         static PageFaultWatcher receive_from_unix_socket(int unix_fd);
 
-        void watch_faults(int exit_fd, AccessHandler& next_handler);
-
     private:
+        PageFaultWatcher(int userfaultfd_fd);
+
         static constexpr const std::size_t userfaultfd_batch_size = 8;
 
-        PageFaultWatcher(int userfaultfd_fd);
+        int fault_fd;
     };
 }
 

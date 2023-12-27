@@ -74,12 +74,21 @@ namespace osprey::memprog {
 
     void MicrosetExtractor::drain_microset() {
         if (this->current_microset.size() != 0) {
-            ssize_t rv = syscall(SYS_process_madvise, this->target_fd, this->current_microset.data(),
-                                 this->current_microset.size(), MADV_DONTNEED, 0);
-            if (rv == -1) {
-                throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise)");
+            if (this->target_fd == -1) {
+                for (std::size_t i = 0; i != this->current_microset.size(); i++) {
+                    struct iovec& iov = this->current_microset[i];
+                    if (madvise(iov.iov_base, iov.iov_len, MADV_DONTNEED) == -1) {
+                        throw std::system_error(errno, std::generic_category(), "madvise(MADV_DONTNEED)");
+                    }
+                }
+            } else {
+                ssize_t rv = syscall(SYS_process_madvise, this->target_fd, this->current_microset.data(),
+                                     this->current_microset.size(), MADV_DONTNEED, 0);
+                if (rv == -1) {
+                    throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise)");
+                }
+                assert(rv == this->current_microset.size() * lib::page_size);
             }
-            assert(rv == this->current_microset.size() * lib::page_size);
             this->current_microset.clear();
         }
     }

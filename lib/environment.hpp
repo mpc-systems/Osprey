@@ -22,6 +22,7 @@
 #define OSPREY_LIB_ENVIRONMENT_HPP_
 
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 
@@ -35,20 +36,32 @@ namespace osprey::lib {
         Speculative = 3,
     };
 
-    Mode detect_mode();
+    class Environment {
+    public:
+        static const Environment& get();
 
-    static inline Mode get_detected_mode() {
-        static Mode detected_mode = detect_mode();
-        return detected_mode;
-    }
+        inline Mode get_mode() const {
+            return this->mode;
+        }
 
-    static inline bool is_speculative_mode() {
-        return get_detected_mode() == Mode::Speculative;
-    }
+        inline bool is_speculative_mode() const {
+            return this->get_mode() == Mode::Speculative;
+        }
 
-    static inline bool is_programmed_mode() {
-        return get_detected_mode() == Mode::Programmed;
-    }
+        inline bool is_programmed_mode() const {
+            return this->get_mode() == Mode::Programmed;
+        }
+
+        inline std::size_t get_window_size() const {
+            return this->window_size;
+        }
+
+    private:
+        Environment();
+
+        Mode mode;
+        std::size_t window_size;
+    };
 
     static inline void osprey_fail_perror(std::string message) {
         /* Think about what to do here? */
