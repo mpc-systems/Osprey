@@ -18,7 +18,7 @@
  * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "memprog/extractor.hpp"
+#include "memprog/tracer.hpp"
 
 #include <sys/mman.h>
 #include <sys/syscall.h>
@@ -35,13 +35,13 @@
 #include "memprog/handler.hpp"
 
 namespace osprey::memprog {
-    MicrosetExtractor::MicrosetExtractor(int target_process_fd, std::size_t microset_size, AccessHandler& next_handler)
+    MicrosetTracer::MicrosetTracer(int target_process_fd, std::size_t microset_size, AccessHandler& next_handler)
         : target_fd(target_process_fd), max_microset_size(microset_size), next(next_handler) {
         assert(microset_size != 0);
         this->current_microset.reserve(microset_size);
     }
 
-    void MicrosetExtractor::handle_access(std::uintptr_t page_address) {
+    void MicrosetTracer::handle_access(std::uintptr_t page_address) {
         assert(this->current_microset.size() <= this->max_microset_size);
         if (this->current_microset.size() == this->max_microset_size) {
             this->drain_microset();
@@ -60,19 +60,18 @@ namespace osprey::memprog {
         entry.iov_base = reinterpret_cast<void*>(page_address_aligned);
         entry.iov_len = lib::page_size;
 
-        /* Write out the page address. */
         this->next.handle_access(page_address_aligned);
     }
 
-    void MicrosetExtractor::finish() {
+    void MicrosetTracer::finish() {
         /*
-         * Don't draim the microset here; process_madvise yields ESRCH if the process has
+         * Don't drain the microset here; process_madvise yields ESRCH if the process has
          * exited, even if it has not been waited on.
          */
         this->next.finish();
     }
 
-    void MicrosetExtractor::drain_microset() {
+    void MicrosetTracer::drain_microset() {
         if (this->current_microset.size() != 0) {
             if (this->target_fd == -1) {
                 for (std::size_t i = 0; i != this->current_microset.size(); i++) {
@@ -90,6 +89,52 @@ namespace osprey::memprog {
                 assert(rv == this->current_microset.size() * lib::page_size);
             }
             this->current_microset.clear();
+        }
+    }
+
+    FIFOTracer::FIFOTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler)
+        : oldest_access_idx(0), target_fd(target_process_fd), max_window_size(window_size), next(next_handler) {
+        assert(window_size != 0);
+        this->current_window.reserve(window_size);
+    }
+
+    void FIFOTracer::handle_access(std::uintptr_t page_address) {
+        assert(this->current_window.size() <= this->max_window_size);
+
+        if (this->current_window.size() == this->max_window_size) {
+            this->remove_access_from_window(this->current_window[this->oldest_access_idx]);
+            this->current_window[this->oldest_access_idx] = page_address;
+
+            this->oldest_access_idx++;
+            if (this->oldest_access_idx == this->max_window_size) {
+                this->oldest_access_idx = 0;
+            }
+        } else {
+            this->current_window.push_back(page_address);
+        }
+
+        this->next.handle_access(page_address);
+    }
+
+    void FIFOTracer::finish() {
+        this->next.finish();
+    }
+
+    void FIFOTracer::remove_access_from_window(std::uintptr_t page_address) {
+        if (this->target_fd == -1) {
+            if (madvise(reinterpret_cast<void*>(page_address), lib::page_size, MADV_DONTNEED) == -1) {
+                throw std::system_error(errno, std::generic_category(), "madvise(MADV_DONTNEED)");
+            }
+        } else {
+            struct iovec iov;
+            iov.iov_base = reinterpret_cast<void*>(page_address);
+            iov.iov_len = lib::page_size;
+
+            ssize_t rv = syscall(SYS_process_madvise, this->target_fd, &iov, 1, MADV_DONTNEED, 0);
+            if (rv == -1) {
+                throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise)");
+            }
+            assert(rv == lib::page_size);
         }
     }
 }

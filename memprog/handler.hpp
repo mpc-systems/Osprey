@@ -28,6 +28,8 @@
 namespace osprey::memprog {
     class AccessHandler {
     public:
+        virtual ~AccessHandler() {
+        }
         virtual void handle_access(std::uintptr_t page_address) = 0;
         virtual void finish() = 0;
     };

@@ -25,7 +25,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <boost/program_options.hpp>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -36,8 +38,8 @@
 
 #include "lib/environment.hpp"
 #include "lib/page_allocator.hpp"
-#include "memprog/extractor.hpp"
 #include "memprog/handler.hpp"
+#include "memprog/tracer.hpp"
 #include "memprog/watcher.hpp"
 
 namespace po = boost::program_options;
@@ -45,7 +47,8 @@ namespace po = boost::program_options;
 struct OspreyConfig {
     const char* osprey_name;
     bool speculate_only;
-    std::size_t microset_size;
+    std::string tracing_algorithm;
+    std::size_t window_size;
     std::string trace_filepath;
     bool trace_to_stdout;
 
@@ -84,8 +87,13 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
             std::exit(EXIT_FAILURE);
         }
 
-        std::string window_size_string = std::to_string(config.microset_size);
+        std::string window_size_string = std::to_string(config.window_size);
         if (setenv("OSPREY_WINDOW_SIZE", window_size_string.c_str(), 1) != 0) {
+            std::perror("setenv");
+            std::exit(EXIT_FAILURE);
+        }
+
+        if (setenv("OSPREY_TRACING_ALGORITHM", config.tracing_algorithm.c_str(), 1) != 0) {
             std::perror("setenv");
             std::exit(EXIT_FAILURE);
         }
@@ -129,7 +137,7 @@ void speculative_backing_thread_function(const OspreyConfig& config, const Specu
     osprey::memprog::AccessHandler* file_next = &no_op_handler;
 
     if (config.trace_to_stdout) {
-        print_handler = std::make_unique<osprey::memprog::DebugAccessHandler>("Microset access", no_op_handler);
+        print_handler = std::make_unique<osprey::memprog::DebugAccessHandler>("Trace", no_op_handler);
 
         extractor_next = print_handler.get();
         file_next = print_handler.get();
@@ -183,8 +191,10 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
     po::options_description global_opts("Global options");
     global_opts.add_options()("help", "produce help message")("speculate-only", po::bool_switch(&config.speculate_only),
                                                               "only run speculative pass")(
-        "microset-size", po::value<std::size_t>(&config.microset_size)->default_value(1024),
-        "microset size to use for tracing")(
+        "tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("microset"),
+        "algorithm to use for extracting the memory access pattern (MICROSET or FIFO)")(
+        "window-size", po::value<std::size_t>(&config.window_size)->default_value(1024),
+        "window size to use for tracing")(
         "trace-file", po::value<std::string>(&config.trace_filepath),
         "write access pattern trace to file at specified path (if empty string, this is disabled)")(
         "trace-to-stdout", po::bool_switch(&config.trace_to_stdout), "write trace in human-readable form to stdout");
@@ -196,6 +206,17 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
 
     if (vm.contains("help")) {
         std::cout << global_opts << std::endl;
+        return true;
+    }
+
+    /* Based on example here: https://en.cppreference.com/w/cpp/string/byte/toupper */
+    std::transform(config.tracing_algorithm.begin(), config.tracing_algorithm.end(), config.tracing_algorithm.begin(),
+                   [](unsigned char c) {
+                       return std::toupper(c);
+                   });
+
+    if (config.tracing_algorithm != "MICROSET" && config.tracing_algorithm != "FIFO") {
+        std::cout << "Invalid value for --tracing-algorithm: must be MICROSET or FIFO" << std::endl;
         return true;
     }
 

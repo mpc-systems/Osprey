@@ -33,8 +33,8 @@
 #include <thread>
 
 #include "lib/environment.hpp"
-#include "memprog/extractor.hpp"
 #include "memprog/handler.hpp"
+#include "memprog/tracer.hpp"
 #include "memprog/watcher.hpp"
 
 namespace osprey::lib {
@@ -143,19 +143,19 @@ namespace osprey::lib {
         SpeculativePageAllocator() {
             this->create_anonymous_mapping();
 
-            // this->aliased_page_fd = memfd_create("osprey_aliased_page", 0);
-            // if (this->aliased_page_fd == -1) {
-            //     osprey_fail_perror("memfd_create");
-            // }
+            this->aliased_page_fd = memfd_create("osprey_aliased_page", 0);
+            if (this->aliased_page_fd == -1) {
+                osprey_fail_perror("memfd_create");
+            }
 
             /*
              * Has to be a shared-memory mapping for userfaultfd, yet a file-backed mapping
-             * for madvise. This is the remaining solution.
+             * for madvise(MADV_PAGEOUT). This is the remaining solution.
              */
-            this->aliased_page_fd = open("/dev/shm", O_TMPFILE | O_RDWR, S_IRUSR | S_IWUSR);
-            if (this->aliased_page_fd == -1) {
-                osprey_fail_perror("open(\".\", O_TMPFILE | O_RDWR, S_IRUSR | S_IWUSR)");
-            }
+            // this->aliased_page_fd = open("/dev/shm", O_TMPFILE | O_RDWR, S_IRUSR | S_IWUSR);
+            // if (this->aliased_page_fd == -1) {
+            //     osprey_fail_perror("open(\".\", O_TMPFILE | O_RDWR, S_IRUSR | S_IWUSR)");
+            // }
 
             int rv = ftruncate(this->aliased_page_fd, page_size);
             if (rv != 0) {
@@ -207,8 +207,22 @@ namespace osprey::lib {
             try {
                 memprog::NoOpSinkHandler no_op_handler;
                 memprog::OutputAccessHandler output_handler(parent_comm_fd, no_op_handler);
-                memprog::MicrosetExtractor microset_extractor(-1, env.get_window_size(), output_handler);
-                this->watcher->handle_accesses(this->fault_handler_exit_fd, microset_extractor);
+                std::unique_ptr<memprog::AccessHandler> tracer;
+                switch (env.get_tracing_algorithm()) {
+                case TracingAlgorithm::Unset:
+                    return;
+                case TracingAlgorithm::Microset:
+                    tracer = std::make_unique<memprog::MicrosetTracer>(-1, env.get_window_size(), output_handler);
+                    break;
+                case TracingAlgorithm::FIFO:
+                    tracer = std::make_unique<memprog::FIFOTracer>(-1, env.get_window_size(), output_handler);
+                    break;
+                case TracingAlgorithm::Unrecognized:
+                default:
+                    osprey_fail("unrecognized tracing algorithm");
+                    break;
+                }
+                this->watcher->handle_accesses(this->fault_handler_exit_fd, *tracer);
             } catch (std::system_error& se) {
                 osprey_fail(se.what());
             }

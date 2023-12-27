@@ -56,7 +56,7 @@ $(BINDIR)/%: $(OSPREY_OBJECTS) $(BINDIR)/benchmarks/%.o
 
 $(BINDIR)/lib/%.o: lib/%.cpp $(OSPREY_HEADERS)
 	mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -fPIC -c $< -o $@
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BINDIR)/%.o: %.cpp $(OSPREY_HEADERS)
 	mkdir -p $(dir $@)

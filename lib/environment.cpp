@@ -25,7 +25,7 @@
 #include <string>
 
 namespace osprey::lib {
-    Mode detect_mode() {
+    static Mode detect_mode() {
         const char* mode_env_string = std::getenv("OSPREY_MODE");
         if (mode_env_string == nullptr) {
             return Mode::Unset;
@@ -38,7 +38,7 @@ namespace osprey::lib {
         }
     }
 
-    std::size_t detect_window_size() {
+    static std::size_t detect_window_size() {
         const char* window_size_env_string = std::getenv("OSPREY_WINDOW_SIZE");
         if (window_size_env_string == nullptr) {
             return 0;
@@ -47,9 +47,23 @@ namespace osprey::lib {
         }
     }
 
+    static TracingAlgorithm detect_tracing_algorithm() {
+        const char* tracing_algorithm_env_string = std::getenv("OSPREY_TRACING_ALGORITHM");
+        if (tracing_algorithm_env_string == nullptr) {
+            return TracingAlgorithm::Unset;
+        } else if (std::strcmp(tracing_algorithm_env_string, "MICROSET") == 0) {
+            return TracingAlgorithm::Microset;
+        } else if (std::strcmp(tracing_algorithm_env_string, "FIFO") == 0) {
+            return TracingAlgorithm::FIFO;
+        } else {
+            return TracingAlgorithm::Unrecognized;
+        }
+    }
+
     Environment::Environment() {
         this->mode = detect_mode();
         this->window_size = detect_window_size();
+        this->tracing_algorithm = detect_tracing_algorithm();
     }
 
     const Environment& Environment::get() {

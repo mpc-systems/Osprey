@@ -18,8 +18,8 @@
  * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef OSPREY_MEMPROG_EXTRACTOR_HPP_
-#define OSPREY_MEMPROG_EXTRACTOR_HPP_
+#ifndef OSPREY_MEMPROG_TRACER_HPP_
+#define OSPREY_MEMPROG_TRACER_HPP_
 
 #include <sys/uio.h>
 
@@ -29,9 +29,9 @@
 #include "memprog/handler.hpp"
 
 namespace osprey::memprog {
-    class MicrosetExtractor final : public AccessHandler {
+    class MicrosetTracer final : public AccessHandler {
     public:
-        MicrosetExtractor(int target_process_fd, std::size_t microset_size, AccessHandler& next_handler);
+        MicrosetTracer(int target_process_fd, std::size_t microset_size, AccessHandler& next_handler);
         void handle_access(std::uintptr_t page_address) override;
         void finish() override;
 
@@ -41,6 +41,22 @@ namespace osprey::memprog {
         std::vector<struct iovec> current_microset;
         int target_fd;
         std::size_t max_microset_size;
+        AccessHandler& next;
+    };
+
+    class FIFOTracer final : public AccessHandler {
+    public:
+        FIFOTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
+        void handle_access(std::uintptr_t page_address) override;
+        void finish() override;
+
+    private:
+        void remove_access_from_window(std::uintptr_t page_address);
+
+        std::vector<std::uintptr_t> current_window;
+        std::size_t oldest_access_idx;
+        int target_fd;
+        std::size_t max_window_size;
         AccessHandler& next;
     };
 }

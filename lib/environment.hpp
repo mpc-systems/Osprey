@@ -36,6 +36,13 @@ namespace osprey::lib {
         Speculative = 3,
     };
 
+    enum class TracingAlgorithm : std::uint8_t {
+        Unrecognized = 0,
+        Unset = 1,
+        Microset = 2,
+        FIFO = 3,
+    };
+
     class Environment {
     public:
         static const Environment& get();
@@ -56,11 +63,16 @@ namespace osprey::lib {
             return this->window_size;
         }
 
+        inline TracingAlgorithm get_tracing_algorithm() const {
+            return this->tracing_algorithm;
+        }
+
     private:
         Environment();
 
         Mode mode;
         std::size_t window_size;
+        TracingAlgorithm tracing_algorithm;
     };
 
     static inline void osprey_fail_perror(std::string message) {
