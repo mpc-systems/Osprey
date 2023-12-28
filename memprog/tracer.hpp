@@ -24,16 +24,23 @@
 #include <sys/uio.h>
 
 #include <cstdint>
+#include <queue>
 #include <vector>
 
 #include "memprog/handler.hpp"
 
 namespace osprey::memprog {
+    class Tracer : public AccessHandler {
+        virtual void set_window_size(std::size_t window_size) = 0;
+    };
+
     class MicrosetTracer final : public AccessHandler {
     public:
-        MicrosetTracer(int target_process_fd, std::size_t microset_size, AccessHandler& next_handler);
+        MicrosetTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
         void handle_access(std::uintptr_t page_address) override;
         void finish() override;
+
+        void set_window_size(std::size_t window_size);
 
     private:
         void drain_microset();
@@ -50,11 +57,12 @@ namespace osprey::memprog {
         void handle_access(std::uintptr_t page_address) override;
         void finish() override;
 
+        void set_window_size(std::size_t window_size);
+
     private:
         void remove_access_from_window(std::uintptr_t page_address);
 
-        std::vector<std::uintptr_t> current_window;
-        std::size_t oldest_access_idx;
+        std::queue<std::uintptr_t> current_window;
         int target_fd;
         std::size_t max_window_size;
         AccessHandler& next;

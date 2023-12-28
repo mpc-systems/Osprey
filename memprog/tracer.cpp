@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <queue>
 #include <system_error>
 #include <vector>
 
@@ -35,10 +36,10 @@
 #include "memprog/handler.hpp"
 
 namespace osprey::memprog {
-    MicrosetTracer::MicrosetTracer(int target_process_fd, std::size_t microset_size, AccessHandler& next_handler)
-        : target_fd(target_process_fd), max_microset_size(microset_size), next(next_handler) {
-        assert(microset_size != 0);
-        this->current_microset.reserve(microset_size);
+    MicrosetTracer::MicrosetTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler)
+        : target_fd(target_process_fd), max_microset_size(window_size), next(next_handler) {
+        assert(window_size != 0);
+        this->current_microset.reserve(window_size);
     }
 
     void MicrosetTracer::handle_access(std::uintptr_t page_address) {
@@ -71,6 +72,13 @@ namespace osprey::memprog {
         this->next.finish();
     }
 
+    void MicrosetTracer::set_window_size(std::size_t window_size) {
+        if (this->current_microset.size() > window_size) {
+            this->drain_microset();
+        }
+        this->max_microset_size = window_size;
+    }
+
     void MicrosetTracer::drain_microset() {
         if (this->current_microset.size() != 0) {
             if (this->target_fd == -1) {
@@ -93,31 +101,32 @@ namespace osprey::memprog {
     }
 
     FIFOTracer::FIFOTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler)
-        : oldest_access_idx(0), target_fd(target_process_fd), max_window_size(window_size), next(next_handler) {
+        : target_fd(target_process_fd), max_window_size(window_size), next(next_handler) {
         assert(window_size != 0);
-        this->current_window.reserve(window_size);
     }
 
     void FIFOTracer::handle_access(std::uintptr_t page_address) {
         assert(this->current_window.size() <= this->max_window_size);
 
         if (this->current_window.size() == this->max_window_size) {
-            this->remove_access_from_window(this->current_window[this->oldest_access_idx]);
-            this->current_window[this->oldest_access_idx] = page_address;
-
-            this->oldest_access_idx++;
-            if (this->oldest_access_idx == this->max_window_size) {
-                this->oldest_access_idx = 0;
-            }
-        } else {
-            this->current_window.push_back(page_address);
+            this->remove_access_from_window(this->current_window.front());
+            this->current_window.pop();
         }
 
+        this->current_window.push(page_address);
         this->next.handle_access(page_address);
     }
 
     void FIFOTracer::finish() {
         this->next.finish();
+    }
+
+    void FIFOTracer::set_window_size(std::size_t window_size) {
+        while (this->current_window.size() > window_size) {
+            this->remove_access_from_window(this->current_window.front());
+            this->current_window.pop();
+        }
+        this->max_window_size = window_size;
     }
 
     void FIFOTracer::remove_access_from_window(std::uintptr_t page_address) {

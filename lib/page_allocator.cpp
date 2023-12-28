@@ -206,7 +206,7 @@ namespace osprey::lib {
 
             try {
                 memprog::NoOpSinkHandler no_op_handler;
-                memprog::OutputAccessHandler output_handler(parent_comm_fd, no_op_handler);
+                memprog::OutputAccessHandler output_handler(memprog_fd, no_op_handler);
                 std::unique_ptr<memprog::AccessHandler> tracer;
                 switch (env.get_tracing_algorithm()) {
                 case TracingAlgorithm::Unset:

@@ -46,11 +46,14 @@ namespace po = boost::program_options;
 
 struct OspreyConfig {
     const char* osprey_name;
-    bool speculate_only;
+
+    bool speculative_only;
     std::string tracing_algorithm;
     std::size_t window_size;
     std::string trace_filepath;
     bool trace_to_stdout;
+
+    bool programmed_only;
 
     int program_argc;
     char** program_argv;
@@ -59,6 +62,7 @@ struct OspreyConfig {
 struct SpeculativeProcessInfo {
     pid_t child_pid;
     int child_comm_fd;
+    int child_memprog_fd;
     std::thread backing_thread;
 };
 
@@ -68,19 +72,22 @@ void print_usage(const char* osprey_name) {
 }
 
 void launch_speculative_process(SpeculativeProcessInfo& speculative_info, OspreyConfig& config) {
+    /* For communicating memory access patterns, etc. */
+    int memprog_fds[2];
+    if (pipe(memprog_fds) != 0) {
+        std::perror("pipe");
+        std::exit(EXIT_FAILURE);
+    }
+
     /* For parent-child communication. */
-    int comm_fd[2];
-    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, comm_fd) == -1) {
+    int comm_fds[2];
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, comm_fds) == -1) {
         std::perror("socketpair");
         std::exit(EXIT_FAILURE);
     }
 
-    int child_comm_fd = comm_fd[0];
-
     pid_t child_pid = fork();
     if (child_pid == 0) {
-        close(comm_fd[0]);
-
         /* Set speculative mode for the spawned process. */
         if (setenv("OSPREY_MODE", "SPECULATIVE", 1) != 0) {
             std::perror("setenv");
@@ -98,17 +105,30 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
             std::exit(EXIT_FAILURE);
         }
 
+        /* Set up pipe for memory info. */
+        if (fcntl(osprey::lib::memprog_fd, F_GETFD) != -1 || errno != EBADF) {
+            std::cerr << "Fatal error: existing file descriptor conflicts with osprey::lib::memprog_fd" << std::endl;
+            std::exit(EXIT_FAILURE);
+        }
+        if (dup2(memprog_fds[1], osprey::lib::memprog_fd) == -1) {
+            std::perror("dup2");
+            std::exit(EXIT_FAILURE);
+        }
+        close(memprog_fds[0]);
+        close(memprog_fds[1]);
+
         /* Set up communication with parent. */
         if (fcntl(osprey::lib::parent_comm_fd, F_GETFD) != -1 || errno != EBADF) {
             std::cerr << "Fatal error: existing file descriptor conflicts with osprey::lib::parent_comm_fd"
                       << std::endl;
             std::exit(EXIT_FAILURE);
         }
-        if (dup2(comm_fd[1], osprey::lib::parent_comm_fd) == -1) {
+        if (dup2(comm_fds[1], osprey::lib::parent_comm_fd) == -1) {
             std::perror("dup2");
             std::exit(EXIT_FAILURE);
         }
-        close(comm_fd[1]);
+        close(comm_fds[0]);
+        close(comm_fds[1]);
 
         int rv = execvp(config.program_argv[0], config.program_argv);
         (void) rv;
@@ -116,10 +136,12 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
                   << std::endl;
         std::exit(EXIT_FAILURE);
     } else if (child_pid > 0) {
-        close(comm_fd[1]);
+        close(memprog_fds[1]);
+        close(comm_fds[1]);
 
         speculative_info.child_pid = child_pid;
-        speculative_info.child_comm_fd = child_comm_fd;
+        speculative_info.child_comm_fd = comm_fds[0];
+        speculative_info.child_memprog_fd = memprog_fds[0];
     } else {
         std::perror("fork");
         std::exit(EXIT_FAILURE);
@@ -150,13 +172,14 @@ void speculative_backing_thread_function(const OspreyConfig& config, const Specu
         extractor_next = file_handler.get();
     }
 
-    osprey::memprog::read_accesses(speculative_info.child_comm_fd, *extractor_next);
+    osprey::memprog::read_accesses(speculative_info.child_memprog_fd, *extractor_next);
 
     /* No more communication with the child is necessary. */
     close(speculative_info.child_comm_fd);
+    close(speculative_info.child_memprog_fd);
 }
 
-int speculate_only(OspreyConfig& config) {
+int speculative_only(OspreyConfig& config) {
     if (config.program_argc == 0) {
         std::cout << "Error: missing program invocation" << std::endl;
         print_usage(config.osprey_name);
@@ -166,6 +189,7 @@ int speculate_only(OspreyConfig& config) {
     SpeculativeProcessInfo speculative_info;
 
     launch_speculative_process(speculative_info, config);
+
     speculative_info.backing_thread = std::thread([&config, &speculative_info]() {
         speculative_backing_thread_function(config, speculative_info);
     });
@@ -189,8 +213,9 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
     config.osprey_name = osprey_argv[0];
 
     po::options_description global_opts("Global options");
-    global_opts.add_options()("help", "produce help message")("speculate-only", po::bool_switch(&config.speculate_only),
-                                                              "only run speculative pass")(
+    global_opts.add_options()("help", "produce help message")(
+        "speculative-only", po::bool_switch(&config.speculative_only), "only run speculative pass")(
+        "programmed-only", po::bool_switch(&config.programmed_only), "only run programmed pass")(
         "tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("microset"),
         "algorithm to use for extracting the memory access pattern (MICROSET or FIFO)")(
         "window-size", po::value<std::size_t>(&config.window_size)->default_value(1024),
@@ -214,6 +239,13 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
                    [](unsigned char c) {
                        return std::toupper(c);
                    });
+
+    /* Validate arguments. */
+
+    if (config.speculative_only && config.programmed_only) {
+        std::cout << "--speculative-only and --programmed-only cannot be applied simultaneously" << std::endl;
+        return true;
+    }
 
     if (config.tracing_algorithm != "MICROSET" && config.tracing_algorithm != "FIFO") {
         std::cout << "Invalid value for --tracing-algorithm: must be MICROSET or FIFO" << std::endl;
@@ -273,10 +305,10 @@ int main(int argc, char** argv) {
         config.program_argv = program_argv;
     }
 
-    if (config.speculate_only) {
-        return speculate_only(config);
+    if (config.speculative_only) {
+        return speculative_only(config);
     } else {
-        std::cout << "Only \"speculate only\" mode is currently supported" << std::endl;
+        std::cout << "Only \"speculative only\" mode is currently supported" << std::endl;
         return EXIT_FAILURE;
     }
 }
