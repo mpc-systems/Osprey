@@ -108,6 +108,7 @@ namespace osprey::memprog {
                                                  std::to_string(static_cast<int>(msg.event)));
                     }
 
+                    std::cout << "Page Fault: " << std::hex << msg.arg.pagefault.address << std::endl;
                     next_handler.handle_access(msg.arg.pagefault.address);
 
                     if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {

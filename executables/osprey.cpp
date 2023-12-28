@@ -20,6 +20,7 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -66,6 +67,14 @@ struct SpeculativeProcessInfo {
     std::thread backing_thread;
 };
 
+struct ProgrammedProcessInfo {
+    pid_t child_pid;
+    int child_comm_fd;
+    int trace_fd;
+    int exit_fd;
+    std::thread backing_thread;
+};
+
 void print_usage(const char* osprey_name) {
     std::cout << "Usage: " << osprey_name << " [options] [target program invocation and arguments]" << std::endl;
     std::cout << "Hint: use the '--help' option for a description of the available options" << std::endl;
@@ -81,7 +90,7 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
 
     /* For parent-child communication. */
     int comm_fds[2];
-    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, comm_fds) == -1) {
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, comm_fds) != 0) {
         std::perror("socketpair");
         std::exit(EXIT_FAILURE);
     }
@@ -114,8 +123,14 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
             std::perror("dup2");
             std::exit(EXIT_FAILURE);
         }
-        close(memprog_fds[0]);
-        close(memprog_fds[1]);
+        if (close(memprog_fds[0]) != 0) {
+            std::perror("close");
+            std::exit(EXIT_FAILURE);
+        }
+        if (close(memprog_fds[1]) != 0) {
+            std::perror("close");
+            std::exit(EXIT_FAILURE);
+        }
 
         /* Set up communication with parent. */
         if (fcntl(osprey::lib::parent_comm_fd, F_GETFD) != -1 || errno != EBADF) {
@@ -127,8 +142,14 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
             std::perror("dup2");
             std::exit(EXIT_FAILURE);
         }
-        close(comm_fds[0]);
-        close(comm_fds[1]);
+        if (close(comm_fds[0]) != 0) {
+            std::perror("close");
+            std::exit(EXIT_FAILURE);
+        }
+        if (close(comm_fds[1]) != 0) {
+            std::perror("close");
+            std::exit(EXIT_FAILURE);
+        }
 
         int rv = execvp(config.program_argv[0], config.program_argv);
         (void) rv;
@@ -136,12 +157,31 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
                   << std::endl;
         std::exit(EXIT_FAILURE);
     } else if (child_pid > 0) {
-        close(memprog_fds[1]);
-        close(comm_fds[1]);
+        if (close(memprog_fds[1]) != 0) {
+            std::perror("close");
+            std::exit(EXIT_FAILURE);
+        }
+        if (close(comm_fds[1]) != 0) {
+            std::perror("close");
+            std::exit(EXIT_FAILURE);
+        }
 
         speculative_info.child_pid = child_pid;
         speculative_info.child_comm_fd = comm_fds[0];
         speculative_info.child_memprog_fd = memprog_fds[0];
+
+        /*
+         * Ensure that any file descriptors we've opened aren't unwittingly
+         * passed to another process.
+         */
+        if (fcntl(speculative_info.child_comm_fd, F_SETFD, FD_CLOEXEC) != 0) {
+            std::perror("fcntl(speculative_info.child_comm_fd, F_SETFD, FD_CLOEXEC)");
+            std::exit(EXIT_FAILURE);
+        }
+        if (fcntl(speculative_info.child_memprog_fd, F_SETFD, FD_CLOEXEC) != 0) {
+            std::perror("fcntl(speculative_info.child_memprog_fd, F_SETFD, FD_CLOEXEC)");
+            std::exit(EXIT_FAILURE);
+        }
     } else {
         std::perror("fork");
         std::exit(EXIT_FAILURE);
@@ -180,12 +220,6 @@ void speculative_backing_thread_function(const OspreyConfig& config, const Specu
 }
 
 int speculative_only(OspreyConfig& config) {
-    if (config.program_argc == 0) {
-        std::cout << "Error: missing program invocation" << std::endl;
-        print_usage(config.osprey_name);
-        return EXIT_FAILURE;
-    }
-
     SpeculativeProcessInfo speculative_info;
 
     launch_speculative_process(speculative_info, config);
@@ -205,6 +239,153 @@ int speculative_only(OspreyConfig& config) {
             return EXIT_FAILURE;
         }
     }
+
+    return EXIT_SUCCESS;
+}
+
+void launch_programmed_process(ProgrammedProcessInfo& programmed_info, OspreyConfig& config, int memprog_read_fd) {
+    /* For parent-child communication. */
+    int comm_fds[2];
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, comm_fds) != 0) {
+        std::perror("socketpair");
+        std::exit(EXIT_FAILURE);
+    }
+
+    pid_t child_pid = fork();
+    if (child_pid == 0) {
+        /* Set programmed mode for the spawned process. */
+        if (setenv("OSPREY_MODE", "PROGRAMMED", 1) != 0) {
+            std::perror("setenv");
+            std::exit(EXIT_FAILURE);
+        }
+
+        std::string window_size_string = std::to_string(config.window_size);
+        if (setenv("OSPREY_WINDOW_SIZE", window_size_string.c_str(), 1) != 0) {
+            std::perror("setenv");
+            std::exit(EXIT_FAILURE);
+        }
+
+        if (setenv("OSPREY_TRACING_ALGORITHM", config.tracing_algorithm.c_str(), 1) != 0) {
+            std::perror("setenv");
+            std::exit(EXIT_FAILURE);
+        }
+
+        /* Set up pipe for memory info. */
+        if (fcntl(osprey::lib::memprog_fd, F_GETFD) != -1 || errno != EBADF) {
+            std::cerr << "Fatal error: existing file descriptor conflicts with osprey::lib::memprog_fd" << std::endl;
+            std::exit(EXIT_FAILURE);
+        }
+        if (dup2(memprog_read_fd, osprey::lib::memprog_fd) == -1) {
+            std::perror("dup2");
+            std::exit(EXIT_FAILURE);
+        }
+        if (close(memprog_read_fd) != 0) {
+            std::perror("close");
+            std::exit(EXIT_FAILURE);
+        }
+
+        /* Set up communication with parent. */
+        if (fcntl(osprey::lib::parent_comm_fd, F_GETFD) != -1 || errno != EBADF) {
+            std::cerr << "Fatal error: existing file descriptor conflicts with osprey::lib::parent_comm_fd"
+                      << std::endl;
+            std::exit(EXIT_FAILURE);
+        }
+        if (dup2(comm_fds[1], osprey::lib::parent_comm_fd) == -1) {
+            std::perror("dup2");
+            std::exit(EXIT_FAILURE);
+        }
+        if (close(comm_fds[0]) != 0) {
+            std::perror("close");
+            std::exit(EXIT_FAILURE);
+        }
+        if (close(comm_fds[1]) != 0) {
+            std::perror("close");
+            std::exit(EXIT_FAILURE);
+        }
+
+        int rv = execvp(config.program_argv[0], config.program_argv);
+        (void) rv;
+        std::cout << "Could not start target program \"" << config.program_argv[0] << "\": " << std::strerror(errno)
+                  << std::endl;
+        std::exit(EXIT_FAILURE);
+    } else if (child_pid > 0) {
+        if (close(comm_fds[1]) != 0) {
+            std::perror("close");
+            std::exit(EXIT_FAILURE);
+        }
+
+        programmed_info.child_pid = child_pid;
+        programmed_info.child_comm_fd = comm_fds[0];
+
+        /*
+         * Ensure that any file descriptors we've opened aren't unwittingly
+         * passed to another process.
+         */
+        if (fcntl(programmed_info.child_comm_fd, F_SETFD, FD_CLOEXEC) != 0) {
+            std::perror("fcntl(programmed_info.child_comm_fd, F_SETFD, FD_CLOEXEC)");
+            std::exit(EXIT_FAILURE);
+        }
+    } else {
+        std::perror("fork");
+        std::exit(EXIT_FAILURE);
+    }
+}
+
+void programmed_backing_thread_function(const OspreyConfig& config, const ProgrammedProcessInfo& programmed_info) {
+    osprey::memprog::PageFaultWatcher watcher;
+    watcher.receive_from_unix_socket(programmed_info.child_comm_fd);
+
+    /* For now, just make sure that it completes and doesn't get stuck. */
+    osprey::memprog::NoOpSinkHandler no_op_handler;
+    watcher.handle_accesses(programmed_info.exit_fd, no_op_handler);
+}
+
+int programmed_only(OspreyConfig& config) {
+    ProgrammedProcessInfo programmed_info;
+
+    int trace_fd = open(config.trace_filepath.c_str(), O_RDONLY);
+    if (trace_fd == -1) {
+        std::string error_string = "open(" + config.trace_filepath + ", O_RDONLY)";
+        std::perror(error_string.c_str());
+        return EXIT_FAILURE;
+    }
+
+    programmed_info.exit_fd = eventfd(0, EFD_NONBLOCK);
+    if (programmed_info.exit_fd == -1) {
+        std::perror("eventfd");
+        return EXIT_FAILURE;
+    }
+
+    launch_programmed_process(programmed_info, config, trace_fd);
+    // if (close(trace_fd) != 0) {
+    //     std::perror("close");
+    //     return EXIT_FAILURE;
+    // }
+    programmed_info.trace_fd = trace_fd;
+    programmed_info.backing_thread = std::thread([&config, &programmed_info]() {
+        programmed_backing_thread_function(config, programmed_info);
+    });
+
+    /* Now, reap the child. */
+    {
+        int child_status;
+        if (waitpid(programmed_info.child_pid, &child_status, 0) != programmed_info.child_pid) {
+            std::perror("waitpid");
+            return EXIT_FAILURE;
+        }
+    }
+
+    /* Signal the backing thread to exit. */
+    {
+        const constexpr std::uint64_t one = 1;
+        if (write(programmed_info.exit_fd, &one, sizeof(one)) == -1) {
+            std::perror("write");
+            return EXIT_FAILURE;
+        }
+    }
+
+    /* Now, reap the backing thread to exit. */
+    programmed_info.backing_thread.join();
 
     return EXIT_SUCCESS;
 }
@@ -247,6 +428,11 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
         return true;
     }
 
+    if (config.programmed_only && config.trace_filepath.empty()) {
+        std::cout << "If --programmed-only is specified, then --trace-file is required" << std::endl;
+        return true;
+    }
+
     if (config.tracing_algorithm != "MICROSET" && config.tracing_algorithm != "FIFO") {
         std::cout << "Invalid value for --tracing-algorithm: must be MICROSET or FIFO" << std::endl;
         return true;
@@ -281,6 +467,12 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (program_argc == 0) {
+        std::cout << "Error: missing program invocation" << std::endl;
+        print_usage(osprey_argv[0]);
+        return EXIT_FAILURE;
+    }
+
     /* Parse arguments to the Osprey driver program. */
     OspreyConfig config;
     {
@@ -307,6 +499,8 @@ int main(int argc, char** argv) {
 
     if (config.speculative_only) {
         return speculative_only(config);
+    } else if (config.programmed_only) {
+        return programmed_only(config);
     } else {
         std::cout << "Only \"speculative only\" mode is currently supported" << std::endl;
         return EXIT_FAILURE;
