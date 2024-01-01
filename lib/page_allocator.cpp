@@ -33,6 +33,7 @@
 #include <thread>
 
 #include "lib/environment.hpp"
+#include "lib/page.hpp"
 #include "memprog/handler.hpp"
 #include "memprog/tracer.hpp"
 #include "memprog/watcher.hpp"

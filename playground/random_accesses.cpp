@@ -24,6 +24,7 @@
 #include <random>
 #include <string>
 
+#include "lib/page.hpp"
 #include "lib/page_allocator.hpp"
 
 int main(int argc, char** argv) {

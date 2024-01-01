@@ -32,7 +32,7 @@
 #include <system_error>
 #include <vector>
 
-#include "lib/page_allocator.hpp"
+#include "lib/page.hpp"
 #include "memprog/handler.hpp"
 
 namespace osprey::memprog {
