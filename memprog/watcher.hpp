@@ -26,13 +26,20 @@
 #include "memprog/handler.hpp"
 
 namespace osprey::memprog {
+    /**
+     * @brief Wraps a userfaultfd file descriptor.
+     *
+     */
     class PageFaultWatcher {
     public:
         PageFaultWatcher();
         virtual ~PageFaultWatcher();
 
         void watch_virtual_address_range(void* address, std::size_t length);
-        void handle_accesses(int exit_fd, AccessHandler& next_handler);
+
+        bool handle_pending_faults(AccessHandler& next_handler, std::size_t batch_size = userfaultfd_batch_size);
+
+        int get_userfaultfd_fd() const;
 
         void send_on_unix_socket(int unix_fd);
         static PageFaultWatcher receive_from_unix_socket(int unix_fd);
@@ -44,6 +51,8 @@ namespace osprey::memprog {
 
         int fault_fd;
     };
+
+    void handle_page_faults(PageFaultWatcher& watcher, int exit_fd, AccessHandler& next_handler);
 }
 
 #endif

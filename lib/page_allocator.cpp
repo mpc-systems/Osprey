@@ -227,7 +227,7 @@ namespace osprey::lib {
                     osprey_fail("unrecognized tracing algorithm");
                     break;
                 }
-                this->watcher->handle_accesses(this->fault_handler_exit_fd, *tracer);
+                memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, *tracer);
             } catch (std::system_error& se) {
                 osprey_fail(se.what());
             }

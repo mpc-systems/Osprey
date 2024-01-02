@@ -337,7 +337,7 @@ void programmed_backing_thread_function(const OspreyConfig& config, const Progra
 
     /* For now, just make sure that it completes and doesn't get stuck. */
     osprey::memprog::NoOpSinkHandler no_op_handler;
-    watcher.handle_accesses(programmed_info.exit_fd, no_op_handler);
+    osprey::memprog::handle_page_faults(watcher, programmed_info.exit_fd, no_op_handler);
 }
 
 int programmed_only(OspreyConfig& config) {

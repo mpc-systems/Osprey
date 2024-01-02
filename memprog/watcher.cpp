@@ -70,9 +70,65 @@ namespace osprey::memprog {
         }
     }
 
-    void PageFaultWatcher::handle_accesses(int exit_fd, AccessHandler& next_handler) {
+    bool PageFaultWatcher::handle_pending_faults(AccessHandler& next_handler, std::size_t batch_size) {
+        struct uffd_msg msgs[batch_size];
+        int read_size = read(this->fault_fd, msgs, sizeof(msgs));
+        if (read_size == 0) {
+            std::cerr << "EOF on userfaultfd fd" << std::endl;
+            return true;
+        } else if (read_size == -1) {
+            throw std::system_error(errno, std::generic_category(), "read");
+        } else if (read_size % sizeof(msgs[0]) != 0) {
+            throw std::runtime_error("Unexpected length of read from userfaultfd fd: " + std::to_string(read_size));
+        }
+
+        for (std::size_t i = 0; i * sizeof(msgs[0]) != read_size; i++) {
+            struct uffd_msg& msg = msgs[i];
+
+            if (msg.event != UFFD_EVENT_PAGEFAULT) {
+                throw std::runtime_error("Unexpected userfaultfd event type: " +
+                                         std::to_string(static_cast<int>(msg.event)));
+            }
+
+            next_handler.handle_access(msg.arg.pagefault.address);
+
+            if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {
+                struct uffdio_continue continue_info;
+                continue_info.range.start = msg.arg.pagefault.address;
+                continue_info.range.len = osprey::lib::page_size;
+                continue_info.mode = 0;
+
+                if (ioctl(this->fault_fd, UFFDIO_CONTINUE, &continue_info) == -1) {
+                    if (errno == ESRCH) {
+                        /* Process exited. */
+                        return true;
+                    } else {
+                        throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
+                    }
+                }
+            } else {
+                struct uffdio_zeropage zeropage_info;
+                zeropage_info.range.start = msg.arg.pagefault.address;
+                zeropage_info.range.len = osprey::lib::page_size;
+                zeropage_info.mode = 0;
+
+                if (ioctl(this->fault_fd, UFFDIO_ZEROPAGE, &zeropage_info) == -1) {
+                    if (errno == ESRCH) {
+                        /* Process exited. */
+                        return true;
+                    } else {
+                        throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    void handle_page_faults(PageFaultWatcher& watcher, int exit_fd, AccessHandler& next_handler) {
         struct pollfd poll_fds[2];
-        poll_fds[0].fd = this->fault_fd;
+        poll_fds[0].fd = watcher.get_userfaultfd_fd();
         poll_fds[0].events = POLLIN;
         poll_fds[1].fd = exit_fd;
         poll_fds[1].events = POLLIN;
@@ -89,57 +145,8 @@ namespace osprey::memprog {
                     return;
                 }
 
-                struct uffd_msg msgs[PageFaultWatcher::userfaultfd_batch_size];
-                int read_size = read(this->fault_fd, msgs, sizeof(msgs));
-                if (read_size == 0) {
-                    std::cerr << "EOF on userfaultfd fd" << std::endl;
-                    return;
-                } else if (read_size == -1) {
-                    throw std::system_error(errno, std::generic_category(), "read");
-                } else if (read_size % sizeof(msgs[0]) != 0) {
-                    throw std::runtime_error("Unexpected length of read from userfaultfd fd: " +
-                                             std::to_string(read_size));
-                }
-
-                for (std::size_t i = 0; i * sizeof(msgs[0]) != read_size; i++) {
-                    struct uffd_msg& msg = msgs[i];
-
-                    if (msg.event != UFFD_EVENT_PAGEFAULT) {
-                        throw std::runtime_error("Unexpected userfaultfd event type: " +
-                                                 std::to_string(static_cast<int>(msg.event)));
-                    }
-
-                    next_handler.handle_access(msg.arg.pagefault.address);
-
-                    if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {
-                        struct uffdio_continue continue_info;
-                        continue_info.range.start = msg.arg.pagefault.address;
-                        continue_info.range.len = osprey::lib::page_size;
-                        continue_info.mode = 0;
-
-                        if (ioctl(this->fault_fd, UFFDIO_CONTINUE, &continue_info) == -1) {
-                            if (errno == ESRCH) {
-                                /* Process exited. */
-                                goto exit;
-                            } else {
-                                throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
-                            }
-                        }
-                    } else {
-                        struct uffdio_zeropage zeropage_info;
-                        zeropage_info.range.start = msg.arg.pagefault.address;
-                        zeropage_info.range.len = osprey::lib::page_size;
-                        zeropage_info.mode = 0;
-
-                        if (ioctl(this->fault_fd, UFFDIO_ZEROPAGE, &zeropage_info) == -1) {
-                            if (errno == ESRCH) {
-                                /* Process exited. */
-                                goto exit;
-                            } else {
-                                throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
-                            }
-                        }
-                    }
+                if (watcher.handle_pending_faults(next_handler)) {
+                    goto exit;
                 }
             }
             if (poll_fds[1].revents != 0) {
@@ -150,6 +157,10 @@ namespace osprey::memprog {
 
     exit:
         next_handler.finish();
+    }
+
+    int PageFaultWatcher::get_userfaultfd_fd() const {
+        return this->fault_fd;
     }
 
     void PageFaultWatcher::send_on_unix_socket(int unix_fd) {
