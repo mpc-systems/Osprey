@@ -24,12 +24,18 @@
 #include <cstdint>
 
 #include "lib/page_allocator.hpp"
+#include "memprog/circbuffer.hpp"
 #include "memprog/programmer.hpp"
 
 class MemoryProgrammerTester : public osprey::memprog::MemoryProgrammer {
 public:
-    MemoryProgrammerTester(osprey::memprog::PageFaultWatcher& watcher)
-        : osprey::memprog::MemoryProgrammer(-1, watcher) {
+    MemoryProgrammerTester() : osprey::memprog::MemoryProgrammer(-1) {
+    }
+
+    void handle_access(std::uintptr_t page_address) override {
+    }
+
+    void finish() override {
     }
 
     bool is_mapped(std::uintptr_t address) {
@@ -42,8 +48,7 @@ public:
 };
 
 BOOST_AUTO_TEST_CASE(test_map_unmap) {
-    osprey::memprog::PageFaultWatcher watcher;
-    MemoryProgrammerTester programmer(watcher);
+    MemoryProgrammerTester programmer;
 
     void* page = osprey::lib::content_oblivious_page_allocate(1);
     std::uintptr_t page_address = reinterpret_cast<std::uintptr_t>(page);

@@ -40,6 +40,7 @@
 #include "lib/environment.hpp"
 #include "lib/page_allocator.hpp"
 #include "memprog/handler.hpp"
+#include "memprog/programmer.hpp"
 #include "memprog/tracer.hpp"
 #include "memprog/watcher.hpp"
 
@@ -55,6 +56,9 @@ struct OspreyConfig {
     bool trace_to_stdout;
 
     bool programmed_only;
+    std::string programming_algorithm;
+    std::size_t lookahead;
+    std::size_t batch_size;
 
     int program_argc;
     char** program_argv;
@@ -69,6 +73,7 @@ struct SpeculativeProcessInfo {
 
 struct ProgrammedProcessInfo {
     pid_t child_pid;
+    int child_fd;
     int child_comm_fd;
     int trace_fd;
     int exit_fd;
@@ -259,13 +264,19 @@ void launch_programmed_process(ProgrammedProcessInfo& programmed_info, OspreyCon
             std::exit(EXIT_FAILURE);
         }
 
-        std::string window_size_string = std::to_string(config.window_size);
-        if (setenv("OSPREY_WINDOW_SIZE", window_size_string.c_str(), 1) != 0) {
+        std::string lookahead_string = std::to_string(config.lookahead);
+        if (setenv("OSPREY_LOOKAHEAD", lookahead_string.c_str(), 1) != 0) {
             std::perror("setenv");
             std::exit(EXIT_FAILURE);
         }
 
-        if (setenv("OSPREY_TRACING_ALGORITHM", config.tracing_algorithm.c_str(), 1) != 0) {
+        std::string batch_size_string = std::to_string(config.batch_size);
+        if (setenv("OSPREY_BATCH_SIZE", batch_size_string.c_str(), 1) != 0) {
+            std::perror("setenv");
+            std::exit(EXIT_FAILURE);
+        }
+
+        if (setenv("OSPREY_PROGRAMMING_ALGORITHM", config.programming_algorithm.c_str(), 1) != 0) {
             std::perror("setenv");
             std::exit(EXIT_FAILURE);
         }
@@ -314,7 +325,14 @@ void launch_programmed_process(ProgrammedProcessInfo& programmed_info, OspreyCon
             std::exit(EXIT_FAILURE);
         }
 
+        int child_fd = syscall(SYS_pidfd_open, child_pid, 0);
+        if (child_fd == -1) {
+            std::perror("pidfd_open");
+            std::exit(EXIT_FAILURE);
+        }
+
         programmed_info.child_pid = child_pid;
+        programmed_info.child_fd = child_fd;
         programmed_info.child_comm_fd = comm_fds[0];
 
         /*
@@ -332,12 +350,17 @@ void launch_programmed_process(ProgrammedProcessInfo& programmed_info, OspreyCon
 }
 
 void programmed_backing_thread_function(const OspreyConfig& config, const ProgrammedProcessInfo& programmed_info) {
-    osprey::memprog::PageFaultWatcher watcher;
-    watcher.receive_from_unix_socket(programmed_info.child_comm_fd);
+    osprey::memprog::PageFaultWatcher watcher =
+        osprey::memprog::PageFaultWatcher::receive_from_unix_socket(programmed_info.child_comm_fd);
 
-    /* For now, just make sure that it completes and doesn't get stuck. */
-    osprey::memprog::NoOpSinkHandler no_op_handler;
-    osprey::memprog::handle_page_faults(watcher, programmed_info.exit_fd, no_op_handler);
+    /*
+     * At this point, we know that the child process is sufficiently
+     * initialized. If we construct this too early, then the pagemap
+     * file may appear to be empty.
+     */
+    osprey::memprog::Buffered3POProgrammer buffered_3po_programmer(programmed_info.child_pid, programmed_info.trace_fd,
+                                                                   config.lookahead, config.batch_size);
+    program_memory_with_buffered_trace(watcher, buffered_3po_programmer, programmed_info.exit_fd);
 }
 
 int programmed_only(OspreyConfig& config) {
@@ -366,16 +389,25 @@ int programmed_only(OspreyConfig& config) {
         programmed_backing_thread_function(config, programmed_info);
     });
 
-    /* Now, reap the child. */
+    /*
+     * Wait for child to exit, but don't call wait(); let it exist as a zombie
+     * process for the time being.
+     */
     {
-        int child_status;
-        if (waitpid(programmed_info.child_pid, &child_status, 0) != programmed_info.child_pid) {
-            std::perror("waitpid");
+        struct pollfd child_poll;
+        child_poll.fd = programmed_info.child_fd;
+        child_poll.events = POLLIN;
+        if (poll(&child_poll, 1, -1) != 1) {
+            std::perror("poll");
+            return EXIT_FAILURE;
+        }
+        if (child_poll.revents != POLLIN) {
+            std::cerr << "Unexpected poll event" << std::endl;
             return EXIT_FAILURE;
         }
     }
 
-    /* Signal the backing thread to exit. */
+    /* Child has exited; now signal the backing thread to exit, and wait for it to do so. */
     {
         const constexpr std::uint64_t one = 1;
         if (write(programmed_info.exit_fd, &one, sizeof(one)) == -1) {
@@ -383,9 +415,16 @@ int programmed_only(OspreyConfig& config) {
             return EXIT_FAILURE;
         }
     }
-
-    /* Now, reap the backing thread to exit. */
     programmed_info.backing_thread.join();
+
+    /* Now, reap the zombie child. */
+    {
+        int child_status;
+        if (waitpid(programmed_info.child_pid, &child_status, 0) != programmed_info.child_pid) {
+            std::perror("waitpid");
+            return EXIT_FAILURE;
+        }
+    }
 
     return EXIT_SUCCESS;
 }
@@ -397,13 +436,16 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
     global_opts.add_options()("help", "produce help message")(
         "speculative-only", po::bool_switch(&config.speculative_only), "only run speculative pass")(
         "programmed-only", po::bool_switch(&config.programmed_only), "only run programmed pass")(
-        "tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("microset"),
+        "tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("MICROSET"),
         "algorithm to use for extracting the memory access pattern (MICROSET or FIFO)")(
         "window-size", po::value<std::size_t>(&config.window_size)->default_value(1024),
         "window size to use for tracing")(
         "trace-file", po::value<std::string>(&config.trace_filepath),
         "write access pattern trace to file at specified path (if empty string, this is disabled)")(
-        "trace-to-stdout", po::bool_switch(&config.trace_to_stdout), "write trace in human-readable form to stdout");
+        "trace-to-stdout", po::bool_switch(&config.trace_to_stdout), "write trace in human-readable form to stdout")(
+        "programming-algorithm", po::value<std::string>(&config.programming_algorithm)->default_value("3PO"))(
+        "lookahead", po::value<std::size_t>(&config.lookahead)->default_value(10000), "lookahead for prefetching")(
+        "batch-size", po::value<std::size_t>(&config.batch_size)->default_value(1024), "batch size for prefetching");
 
     po::variables_map vm;
     po::parsed_options parsed = po::parse_command_line(osprey_argc, osprey_argv, global_opts);
@@ -418,6 +460,10 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
     /* Based on example here: https://en.cppreference.com/w/cpp/string/byte/toupper */
     std::transform(config.tracing_algorithm.begin(), config.tracing_algorithm.end(), config.tracing_algorithm.begin(),
                    [](unsigned char c) {
+                       return std::toupper(c);
+                   });
+    std::transform(config.programming_algorithm.begin(), config.programming_algorithm.end(),
+                   config.programming_algorithm.begin(), [](unsigned char c) {
                        return std::toupper(c);
                    });
 
@@ -435,6 +481,11 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
 
     if (config.tracing_algorithm != "MICROSET" && config.tracing_algorithm != "FIFO") {
         std::cout << "Invalid value for --tracing-algorithm: must be MICROSET or FIFO" << std::endl;
+        return true;
+    }
+
+    if (config.programming_algorithm != "3PO") {
+        std::cout << "Invalid value for --programming-algorithm: must be 3PO" << std::endl;
         return true;
     }
 

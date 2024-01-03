@@ -54,7 +54,7 @@ namespace osprey::memprog {
 
         assert(std::find_if(this->current_microset.begin(), this->current_microset.end(),
                             [this, page_address_aligned](const struct iovec& iov) -> bool {
-                                iov.iov_base == reinterpret_cast<void*>(page_address_aligned);
+                                return iov.iov_base == reinterpret_cast<void*>(page_address_aligned);
                             }) == this->current_microset.end());
 
         struct iovec& entry = this->current_microset.emplace_back();

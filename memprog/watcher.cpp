@@ -72,7 +72,7 @@ namespace osprey::memprog {
 
     bool PageFaultWatcher::handle_pending_faults(AccessHandler& next_handler, std::size_t batch_size) {
         struct uffd_msg msgs[batch_size];
-        int read_size = read(this->fault_fd, msgs, sizeof(msgs));
+        ssize_t read_size = read(this->fault_fd, msgs, sizeof(msgs));
         if (read_size == 0) {
             std::cerr << "EOF on userfaultfd fd" << std::endl;
             return true;
@@ -128,8 +128,10 @@ namespace osprey::memprog {
 
     void handle_page_faults(PageFaultWatcher& watcher, int exit_fd, AccessHandler& next_handler) {
         struct pollfd poll_fds[2];
+
         poll_fds[0].fd = watcher.get_userfaultfd_fd();
         poll_fds[0].events = POLLIN;
+
         poll_fds[1].fd = exit_fd;
         poll_fds[1].events = POLLIN;
 
@@ -141,7 +143,7 @@ namespace osprey::memprog {
 
             if (poll_fds[0].revents != 0) {
                 if (poll_fds[0].revents != POLLIN) {
-                    std::cerr << "Unexpected poll flags on userfaultfd fd" << std::endl;
+                    std::cerr << "Unexpected poll flags on userfaultfd file descriptor" << std::endl;
                     return;
                 }
 
@@ -149,6 +151,7 @@ namespace osprey::memprog {
                     goto exit;
                 }
             }
+
             if (poll_fds[1].revents != 0) {
                 /* Exit signal */
                 goto exit;
@@ -157,10 +160,6 @@ namespace osprey::memprog {
 
     exit:
         next_handler.finish();
-    }
-
-    int PageFaultWatcher::get_userfaultfd_fd() const {
-        return this->fault_fd;
     }
 
     void PageFaultWatcher::send_on_unix_socket(int unix_fd) {

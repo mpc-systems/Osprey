@@ -39,7 +39,9 @@ namespace osprey::memprog {
 
         bool handle_pending_faults(AccessHandler& next_handler, std::size_t batch_size = userfaultfd_batch_size);
 
-        int get_userfaultfd_fd() const;
+        inline int get_userfaultfd_fd() const {
+            return this->fault_fd;
+        }
 
         void send_on_unix_socket(int unix_fd);
         static PageFaultWatcher receive_from_unix_socket(int unix_fd);

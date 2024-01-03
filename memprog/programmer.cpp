@@ -21,30 +21,60 @@
 #include "memprog/programmer.hpp"
 
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cassert>
 #include <cstdint>
+#include <iostream>
+#include <sstream>
+#include <string>
 
 #include "lib/environment.hpp"
 #include "lib/page.hpp"
+#include "memprog/circbuffer.hpp"
 #include "memprog/watcher.hpp"
 
+static constexpr const bool debug = false;
+
 namespace osprey::memprog {
-    MemoryProgrammer::MemoryProgrammer(int target_process_fd, PageFaultWatcher& page_fault_watcher)
-        : target_fd(target_process_fd), watcher(page_fault_watcher) {
-        this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
-        if (this->pagemap_fd == -1) {
-            throw std::system_error(errno, std::generic_category(), "open(\"/proc/self/pagemap\", O_RDONLY)");
+    MemoryProgrammer::MemoryProgrammer(pid_t target_pid) {
+        if (target_pid <= 0) {
+            this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
+            if (this->pagemap_fd == -1) {
+                throw std::system_error(errno, std::generic_category(), "open(\"/proc/self/pagemap\", O_RDONLY)");
+            }
+            this->target_fd = -1;
+        } else {
+            this->target_fd = syscall(SYS_pidfd_open, target_pid, 0);
+            if (this->target_fd == -1) {
+                throw std::system_error(errno, std::generic_category(), "syscall(SYS_pidfd_open)");
+            }
+
+            std::stringstream ss;
+            ss << "/proc/" << target_pid << "/pagemap";
+            std::string pagemap_filepath = ss.str();
+
+            this->pagemap_fd = open(pagemap_filepath.c_str(), O_RDONLY);
+            if (this->pagemap_fd == -1) {
+                close(this->target_fd);
+                throw std::system_error(errno, std::generic_category(), "open(\"" + pagemap_filepath + "\", O_RDONLY)");
+            }
         }
     }
 
     MemoryProgrammer::~MemoryProgrammer() {
         if (close(this->pagemap_fd) != 0) {
             lib::osprey_fail_perror("close(pagemap)");
+        }
+        if (this->target_fd != -1 && close(this->target_fd) != 0) {
+            lib::osprey_fail_perror("close(pidfd)");
         }
     }
 
@@ -82,8 +112,210 @@ namespace osprey::memprog {
 
             if (syscall(SYS_process_madvise, this->target_fd, &iov, static_cast<std::size_t>(1), MADV_PAGEOUT, 0) !=
                 lib::page_size) {
-                throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise)");
+                throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise, MADV_PAGEOUT)");
             }
         }
+    }
+
+    void MemoryProgrammer::prefetch_page(std::uintptr_t page_address) {
+        if (this->target_fd == -1) {
+            if (madvise(reinterpret_cast<void*>(page_address), lib::page_size, MADV_WILLNEED) != 0) {
+                throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
+            }
+        } else {
+            struct iovec iov;
+            iov.iov_base = reinterpret_cast<void*>(page_address);
+            iov.iov_len = lib::page_size;
+
+            if (syscall(SYS_process_madvise, this->target_fd, &iov, static_cast<std::size_t>(1), MADV_WILLNEED, 0) !=
+                lib::page_size) {
+                throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise, MADV_WILLNEED)");
+            }
+        }
+    }
+
+    BufferedProgrammer::BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity)
+        : MemoryProgrammer(target_pid), trace_fd(input_trace_fd), buffer(buffer_capacity), extra_bytes(0),
+          trace_complete(false) {
+    }
+
+    bool BufferedProgrammer::buffer_trace() {
+        struct iovec writable_space[2];
+        std::size_t writable_count = this->buffer.start_write(writable_space);
+
+        writable_space[0].iov_base = static_cast<std::uint8_t*>(writable_space[0].iov_base) + this->extra_bytes;
+        writable_space[0].iov_len -= this->extra_bytes;
+
+        ssize_t read_size = readv(trace_fd, writable_space, writable_count);
+        if (read_size == 0) {
+            this->trace_complete = true;
+        } else if (read_size < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+                goto exit;
+            }
+            throw std::system_error(errno, std::generic_category(), "readv");
+        } else {
+            std::size_t num_elem_read = read_size / sizeof(std::uintptr_t);
+            std::size_t num_extra_bytes = read_size % sizeof(std::uintptr_t);
+
+            this->extra_bytes += num_extra_bytes;
+            num_elem_read += (this->extra_bytes / sizeof(std::uintptr_t));
+            this->extra_bytes %= sizeof(std::uintptr_t);
+
+            this->buffer.finish_write(num_elem_read);
+        }
+
+    exit:
+        return this->trace_complete;
+    }
+
+    bool BufferedProgrammer::is_buffer_full() const {
+        return this->buffer.get_space_unoccupied() == 0;
+    }
+
+    void program_memory_with_buffered_trace(PageFaultWatcher& watcher, BufferedProgrammer& programmer, int exit_fd) {
+        struct pollfd poll_fds[3];
+
+        poll_fds[0].fd = watcher.get_userfaultfd_fd();
+        poll_fds[0].events = POLLIN;
+
+        poll_fds[1].fd = programmer.get_trace_fd();
+        poll_fds[1].events = POLLIN;
+
+        poll_fds[2].fd = exit_fd;
+        poll_fds[2].events = POLLIN;
+
+        for (;;) {
+            if (programmer.is_buffer_full()) {
+                poll_fds[1].fd = -1;
+            } else {
+                poll_fds[1].fd = programmer.get_trace_fd();
+            }
+
+            int rv = poll(poll_fds, 3, -1);
+            if (rv == -1) {
+                throw std::system_error(errno, std::generic_category(), "poll");
+            }
+
+            if (poll_fds[0].revents != 0) {
+                if (poll_fds[0].revents != POLLIN) {
+                    std::cerr << "Unexpected poll flags on userfaultfd file descriptor" << std::endl;
+                    return;
+                }
+
+                if (watcher.handle_pending_faults(programmer)) {
+                    goto exit;
+                }
+            }
+
+            if (poll_fds[1].revents != 0) {
+                if (poll_fds[1].revents != POLLIN) {
+                    std::cerr << "Unexpected poll flags on trace file descriptor" << std::endl;
+                    return;
+                }
+
+                programmer.buffer_trace();
+            }
+
+            if (poll_fds[2].revents != 0) {
+                /* Exit signal */
+                goto exit;
+            }
+        }
+
+    exit:
+        programmer.finish();
+    }
+
+    Buffered3POProgrammer::Buffered3POProgrammer(pid_t target_pid, int trace_fd, std::size_t num_lookahead_accesses,
+                                                 std::size_t prefetch_batch_size)
+        : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size),
+          lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), buffer_start_seq(0), next_prefetch_seq(0),
+          key_page_seq(SIZE_MAX), key_page_address(UINTPTR_MAX), programming_complete(false) {
+    }
+
+    Buffered3POProgrammer::~Buffered3POProgrammer() {
+        std::cout << "[Buffered 3PO Programmer] Exiting: ";
+        if (this->programming_complete) {
+            std::cout << "synchronized until the end" << std::endl;
+        } else {
+            std::cout << "lost synchronization at sequence number " << this->key_page_seq << std::endl;
+        }
+    }
+
+    void Buffered3POProgrammer::handle_access(std::uintptr_t page_access) {
+        if (this->key_page_seq == SIZE_MAX || page_access == this->key_page_address) {
+            /* Buffer should start right after the current key page. */
+            assert(this->key_page_seq + 1 == this->buffer_start_seq);
+
+            if constexpr (debug) {
+                if (this->key_page_seq == SIZE_MAX) {
+                    std::cout << "At fist page fault" << std::endl;
+                } else {
+                    std::cout << "At key page: " << this->key_page_seq << std::endl;
+                }
+            }
+
+            /* Prefetch the next batch. */
+            std::size_t prefetch_end_seq = this->key_page_seq + this->lookahead + this->batch_size + 1;
+            if constexpr (debug) {
+                std::cout << "Prefetching: " << this->next_prefetch_seq << " (incl.) to " << prefetch_end_seq
+                          << " (excl.)" << std::endl;
+            }
+            for (std::size_t prefetch_seq = this->next_prefetch_seq; prefetch_seq < prefetch_end_seq; prefetch_seq++) {
+                std::size_t prefetch_idx = prefetch_seq - this->buffer_start_seq;
+
+                /* Make sure that the item we'd like to prefetch is buffered. */
+                while (prefetch_idx >= this->buffer.get_space_occupied()) {
+                    if (this->buffer_trace()) {
+                        this->programming_complete = true;
+                        return;
+                    }
+                }
+
+                /* Prefetch the page. */
+                this->prefetch_page(this->buffer[prefetch_idx]);
+            }
+            this->next_prefetch_seq = prefetch_end_seq;
+
+            /* At this point, the batch_size + lookahead pages are buffered. */
+
+            /* Identify the next key page. */
+            this->buffer.finish_read(this->batch_size);
+            this->buffer_start_seq += this->batch_size;
+
+            std::uintptr_t page_address;
+            do {
+                if constexpr (debug) {
+                    std::cout << "Candidate key page: " << this->buffer_start_seq << std::endl;
+                }
+
+                /* Keep checking pages and see if any can be a key page. */
+                while (this->buffer.get_space_occupied() == 0) {
+                    if (this->buffer_trace()) {
+                        this->programming_complete = true;
+                        return;
+                    }
+                }
+
+                page_address = *this->buffer.start_read_unchecked();
+                this->prefetch_page(page_address);
+                this->buffer.finish_read();
+                this->buffer_start_seq++;
+            } while (this->is_mapped(page_address));
+            this->key_page_seq = this->buffer_start_seq - 1;
+            this->key_page_address = page_address;
+            this->next_prefetch_seq = std::max(prefetch_end_seq, this->key_page_seq);
+
+            if constexpr (debug) {
+                std::cout << "Key page: " << this->key_page_seq << " (" << std::hex << this->key_page_address
+                          << std::dec << ")" << std::endl;
+            }
+
+            /* TODO: minimize sequence numbers to avoid overflow. */
+        }
+    }
+
+    void Buffered3POProgrammer::finish() {
     }
 }

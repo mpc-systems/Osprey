@@ -58,7 +58,7 @@ namespace osprey::lib {
                     this->watcher = std::make_unique<memprog::PageFaultWatcher>();
                     if (env.is_programmed_mode()) {
                         this->watcher->send_on_unix_socket(parent_comm_fd);
-                        this->watcher.reset();
+                        // this->watcher.reset();
                     }
                     // this->watcher->send_on_unix_socket(parent_comm_fd);
                 } catch (std::system_error& se) {

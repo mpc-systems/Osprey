@@ -1,7 +1,7 @@
 CXX = clang++
 # The -gdwarf-4 is needed for valgrind to work with clang++-generated executables on Ubuntu 22.04 (https://www.reddit.com/r/C_Programming/comments/wau4t5/weird_error_when_trying_to_run_valgrind_possibly/)
 CXXFLAGS = -std=c++20 -Ofast -DNDEBUG -march=native -gdwarf-4 -I. -fPIC
-# CXXFLAGS = -std=c++20 -O0 -march=native -ggdb3 -gdwarf-4 -I.
+# CXXFLAGS = -std=c++20 -O0 -march=native -ggdb3 -gdwarf-4 -I. -fPIC
 LDFLAGS = -lboost_program_options
 
 AR = ar
