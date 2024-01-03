@@ -380,10 +380,6 @@ int programmed_only(OspreyConfig& config) {
     }
 
     launch_programmed_process(programmed_info, config, trace_fd);
-    // if (close(trace_fd) != 0) {
-    //     std::perror("close");
-    //     return EXIT_FAILURE;
-    // }
     programmed_info.trace_fd = trace_fd;
     programmed_info.backing_thread = std::thread([&config, &programmed_info]() {
         programmed_backing_thread_function(config, programmed_info);
@@ -429,6 +425,75 @@ int programmed_only(OspreyConfig& config) {
     return EXIT_SUCCESS;
 }
 
+int speculative_and_programmed(OspreyConfig& config) {
+    SpeculativeProcessInfo speculative_info;
+    ProgrammedProcessInfo programmed_info;
+
+    launch_speculative_process(speculative_info, config);
+    launch_programmed_process(programmed_info, config, speculative_info.child_memprog_fd);
+
+    /* No more communication with the speculative child is necessary. */
+    close(speculative_info.child_comm_fd);
+
+    programmed_info.exit_fd = eventfd(0, EFD_NONBLOCK);
+    if (programmed_info.exit_fd == -1) {
+        std::perror("eventfd");
+        return EXIT_FAILURE;
+    }
+    programmed_info.trace_fd = speculative_info.child_memprog_fd;
+    programmed_info.backing_thread = std::thread([&config, &programmed_info]() {
+        programmed_backing_thread_function(config, programmed_info);
+    });
+
+    /*
+     * Wait for child to exit, but don't call wait(); let it exist as a zombie
+     * process for the time being.
+     */
+    {
+        struct pollfd child_poll;
+        child_poll.fd = programmed_info.child_fd;
+        child_poll.events = POLLIN;
+        if (poll(&child_poll, 1, -1) != 1) {
+            std::perror("poll");
+            return EXIT_FAILURE;
+        }
+        if (child_poll.revents != POLLIN) {
+            std::cerr << "Unexpected poll event" << std::endl;
+            return EXIT_FAILURE;
+        }
+    }
+
+    /* Child has exited; now signal the backing thread to exit, and wait for it to do so. */
+    {
+        const constexpr std::uint64_t one = 1;
+        if (write(programmed_info.exit_fd, &one, sizeof(one)) == -1) {
+            std::perror("write");
+            return EXIT_FAILURE;
+        }
+    }
+    programmed_info.backing_thread.join();
+
+    /* Now, reap the zombie child. */
+    {
+        int child_status;
+        if (waitpid(programmed_info.child_pid, &child_status, 0) != programmed_info.child_pid) {
+            std::perror("waitpid");
+            return EXIT_FAILURE;
+        }
+    }
+
+    /* Now, reap the speculative child. */
+    {
+        int child_status;
+        if (waitpid(speculative_info.child_pid, &child_status, 0) != speculative_info.child_pid) {
+            std::perror("waitpid");
+            return EXIT_FAILURE;
+        }
+    }
+
+    return EXIT_SUCCESS;
+}
+
 bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv) {
     config.osprey_name = osprey_argv[0];
 
@@ -438,13 +503,13 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
         "programmed-only", po::bool_switch(&config.programmed_only), "only run programmed pass")(
         "tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("MICROSET"),
         "algorithm to use for extracting the memory access pattern (MICROSET or FIFO)")(
-        "window-size", po::value<std::size_t>(&config.window_size)->default_value(1024),
+        "window-size", po::value<std::size_t>(&config.window_size)->default_value(16384),
         "window size to use for tracing")(
         "trace-file", po::value<std::string>(&config.trace_filepath),
         "write access pattern trace to file at specified path (if empty string, this is disabled)")(
         "trace-to-stdout", po::bool_switch(&config.trace_to_stdout), "write trace in human-readable form to stdout")(
         "programming-algorithm", po::value<std::string>(&config.programming_algorithm)->default_value("3PO"))(
-        "lookahead", po::value<std::size_t>(&config.lookahead)->default_value(10000), "lookahead for prefetching")(
+        "lookahead", po::value<std::size_t>(&config.lookahead)->default_value(2000), "lookahead for prefetching")(
         "batch-size", po::value<std::size_t>(&config.batch_size)->default_value(1024), "batch size for prefetching");
 
     po::variables_map vm;
@@ -553,7 +618,6 @@ int main(int argc, char** argv) {
     } else if (config.programmed_only) {
         return programmed_only(config);
     } else {
-        std::cout << "Only \"speculative only\" mode is currently supported" << std::endl;
-        return EXIT_FAILURE;
+        return speculative_and_programmed(config);
     }
 }

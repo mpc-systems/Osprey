@@ -143,7 +143,8 @@ namespace osprey::memprog {
 
             if (poll_fds[0].revents != 0) {
                 if (poll_fds[0].revents != POLLIN) {
-                    std::cerr << "Unexpected poll flags on userfaultfd file descriptor" << std::endl;
+                    std::cerr << "Unexpected poll flags on userfaultfd file descriptor: " << std::hex << "0x"
+                              << poll_fds[0].revents << std::dec << std::endl;
                     return;
                 }
 
