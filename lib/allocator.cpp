@@ -102,7 +102,7 @@ namespace osprey::lib {
             }
 
             boost::dynamic_bitset<>::size_type next_available_idx = slab->available_slots.find_first();
-            assert(next_available_idx != boost::dynamic_bitset::npos);
+            assert(next_available_idx != boost::dynamic_bitset<>::npos);
             void* ptr = reinterpret_cast<void*>(slab->pages + (next_available_idx * object_size));
             slab->available_slots.flip(next_available_idx);
 
