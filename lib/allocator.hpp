@@ -21,20 +21,30 @@
 #ifndef OSPREY_LIB_ALLOCATOR_HPP_
 #define OSPREY_LIB_ALLOCATOR_HPP_
 
+#include <cstdint>
 #include <cstdlib>
 
 namespace osprey::lib {
-    /**
-     * @brief Initialize the memory allocator for content-oblivious data.
-     *
-     * The value of @p maintain_contents may affect how physical memory is
-     * allocated and managed, but it will not affect which virtual addresses
-     * the allocator produces.
-     *
-     * @param maintain_contents If false, data stored in the allocated
-     * virtual addresses are not preserved and may be overwritten at any time.
-     */
-    void content_oblivious_allocator_init(bool maintain_contents);
+    static constexpr bool const slab_allocator_debug = true;
+
+    struct AllocatorStats {
+        std::uint64_t num_slab_stores;
+        std::uint64_t num_slabs;
+        std::uint64_t slab_store_metadata_size;
+        std::uint64_t slab_metadata_size;
+        std::uint64_t num_slab_pages_allocated;
+        std::uint64_t num_slab_bytes_allocated;
+        std::uint64_t total_pages_allocated;
+        std::uint64_t total_bytes_allocated;
+        std::uint64_t actual_bytes_needed;
+
+        std::uint64_t total_bytes_used() {
+            return slab_store_metadata_size + slab_metadata_size + total_bytes_allocated;
+        };
+        double memory_efficiency() {
+            return static_cast<double>(this->total_bytes_used()) / actual_bytes_needed;
+        };
+    };
 
     /**
      * @brief Allocates memory in a region of the virtual address space
@@ -72,6 +82,13 @@ namespace osprey::lib {
      * @return A pointer to the resized allocation, or nullptr on failure.
      */
     void* content_oblivious_realloc(void* ptr, std::size_t size);
+
+    /**
+     * @brief Provides memory efficiency statistics for the allocator.
+     *
+     * @param stats An AllocatorStats object.
+     */
+    void get_allocator_stats(osprey::lib::AllocatorStats& stats);
 }
 
 #endif

@@ -47,6 +47,7 @@ int main(int argc, char** argv) {
     {
         std::cout << "About to allocate single with new..." << std::endl;
         A* a_ptr = new A;
+        std::cout << "Allocated at address: " << a_ptr << std::endl;
         std::cout << std::endl;
 
         std::cout << "About to deallocate single with delete..." << std::endl;
@@ -57,6 +58,7 @@ int main(int argc, char** argv) {
     {
         std::cout << "About to allocate single with std::unique_ptr..." << std::endl;
         std::unique_ptr<A> a_ptr = std::make_unique<A>();
+        std::cout << "Allocated at address: " << a_ptr << std::endl;
         std::cout << std::endl;
 
         std::cout << "About to deallocate single with std::unique_ptr..." << std::endl;
