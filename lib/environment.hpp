@@ -60,6 +60,10 @@ namespace osprey::lib {
             return this->get_mode() == Mode::Programmed;
         }
 
+        inline std::size_t get_aliased_segment_size() const {
+            return this->aliased_segment_size;
+        }
+
         inline std::size_t get_window_size() const {
             return this->window_size;
         }
@@ -72,6 +76,7 @@ namespace osprey::lib {
         Environment();
 
         Mode mode;
+        std::size_t aliased_segment_size;
         std::size_t window_size;
         TracingAlgorithm tracing_algorithm;
     };

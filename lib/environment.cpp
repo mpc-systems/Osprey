@@ -38,12 +38,13 @@ namespace osprey::lib {
         }
     }
 
-    static std::size_t detect_window_size() {
-        const char* window_size_env_string = std::getenv("OSPREY_WINDOW_SIZE");
-        if (window_size_env_string == nullptr) {
+    template <typename T>
+    static T detect_unsigned_integer(const char* env_var_name) {
+        const char* var_string = std::getenv(env_var_name);
+        if (var_string == nullptr) {
             return 0;
         } else {
-            return static_cast<std::size_t>(std::stoull(window_size_env_string));
+            return static_cast<T>(std::stoull(var_string));
         }
     }
 
@@ -62,7 +63,8 @@ namespace osprey::lib {
 
     Environment::Environment() {
         this->mode = detect_mode();
-        this->window_size = detect_window_size();
+        this->aliased_segment_size = detect_unsigned_integer<std::size_t>("OSPREY_ALIASED_SEGMENT_SIZE");
+        this->window_size = detect_unsigned_integer<std::size_t>("OSPREY_WINDOW_SIZE");
         this->tracing_algorithm = detect_tracing_algorithm();
     }
 

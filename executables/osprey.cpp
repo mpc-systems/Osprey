@@ -50,6 +50,7 @@ struct OspreyConfig {
     const char* osprey_name;
 
     bool speculative_only;
+    std::size_t aliased_segment_size;
     std::string tracing_algorithm;
     std::size_t window_size;
     std::string trace_filepath;
@@ -104,6 +105,12 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
     if (child_pid == 0) {
         /* Set speculative mode for the spawned process. */
         if (setenv("OSPREY_MODE", "SPECULATIVE", 1) != 0) {
+            std::perror("setenv");
+            std::exit(EXIT_FAILURE);
+        }
+
+        std::string aliased_segment_size_string = std::to_string(config.aliased_segment_size);
+        if (setenv("OSPREY_ALIASED_SEGMENT_SIZE", aliased_segment_size_string.c_str(), 1) != 0) {
             std::perror("setenv");
             std::exit(EXIT_FAILURE);
         }
@@ -501,6 +508,8 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
     global_opts.add_options()("help", "produce help message")(
         "speculative-only", po::bool_switch(&config.speculative_only), "only run speculative pass")(
         "programmed-only", po::bool_switch(&config.programmed_only), "only run programmed pass")(
+        "aliased-segment-size", po::value<std::size_t>(&config.aliased_segment_size)->default_value(16),
+        "size (in pages) of aliased segment during speculation (if 0, aliasing is not used)")(
         "tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("MICROSET"),
         "algorithm to use for extracting the memory access pattern (MICROSET or FIFO)")(
         "window-size", po::value<std::size_t>(&config.window_size)->default_value(16384),
