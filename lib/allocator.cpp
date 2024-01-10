@@ -20,26 +20,21 @@
 
 #include "lib/allocator.hpp"
 
-#include <bitset>
+#include <algorithm>
 #include <boost/dynamic_bitset.hpp>
 #include <cassert>
+#include <cstring>
 #include <iostream>
 #include <memory>
-#include <queue>
-#include <set>
 #include <unordered_map>
-#include <unordered_set>
-#include <vector>
 
 #include "lib/page_allocator.hpp"
 #include "lib/priority_queue.hpp"
 
 namespace osprey::lib {
-
-    using ObjectSize = std::uint64_t;
+    using ObjectSize = std::size_t;
     using FreeSlotCount = std::uint64_t;
     using SlabPageAddress = std::uintptr_t;
-
     using PagePointer = void*;
 
     struct Slab {
@@ -141,6 +136,19 @@ namespace osprey::lib {
             this->actual_bytes_needed -= object_size;
         }
 
+        ObjectSize get_object_size(void* ptr) {
+            SlabPageAddress ptr_addr = reinterpret_cast<std::uintptr_t>(ptr);
+            SlabPageAddress slab_base_addr = ptr_addr - (ptr_addr % this->slab_size);
+
+            ObjectSize object_size;
+            auto slab_lookup_it = this->slab_lookup.find(slab_base_addr);
+            if (slab_lookup_it == this->slab_lookup.end()) {
+                return 0;
+            }
+            Slab* slab = slab_lookup_it->second;
+            return slab->object_size;
+        }
+
         /** Statistics */
 
         void get_allocator_statistics(AllocatorStats& stats) {
@@ -181,13 +189,37 @@ namespace osprey::lib {
     }
 
     void* content_oblivious_calloc(std::size_t num_members, std::size_t size) {
-        /* TODO */
-        return std::calloc(num_members, size);
+        std::size_t overall_size;
+        if (__builtin_umull_overflow(num_members, size, &overall_size)) {
+            return nullptr;
+        }
+        void* allocated_objects = content_oblivious_malloc(overall_size);
+        if (allocated_objects == nullptr) {
+            return nullptr;
+        }
+        std::memset(allocated_objects, 0x00, overall_size);
+        return allocated_objects;
     }
 
     void* content_oblivious_realloc(void* ptr, std::size_t size) {
-        /* TODO */
-        return std::realloc(ptr, size);
+        if (ptr == nullptr) {
+            return content_oblivious_malloc(size);
+        } else if (size == 0) {
+            content_oblivious_free(ptr);
+            return nullptr;
+        } else {
+            std::size_t old_size = slab_allocator->get_object_size(ptr);
+            if (size == old_size) {
+                return ptr;
+            }
+            void* new_allocation = content_oblivious_malloc(size);
+            if (new_allocation == nullptr) {
+                return nullptr;
+            }
+            std::memcpy(new_allocation, ptr, std::min(old_size, size));
+            content_oblivious_free(ptr);
+            return new_allocation;
+        }
     }
 
     void get_allocator_stats(osprey::lib::AllocatorStats& stats) {
