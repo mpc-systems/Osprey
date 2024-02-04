@@ -81,9 +81,11 @@ struct ProgrammedProcessInfo {
     std::thread backing_thread;
 };
 
-void print_usage(const char* osprey_name) {
+void print_usage(const char* osprey_name, bool show_help_hint = true) {
     std::cout << "Usage: " << osprey_name << " [options] [target program invocation and arguments]" << std::endl;
-    std::cout << "Hint: use the '--help' option for a description of the available options" << std::endl;
+    if (show_help_hint) {
+        std::cout << "Hint: use the '--help' option for a description of the available options" << std::endl;
+    }
 }
 
 void launch_speculative_process(SpeculativeProcessInfo& speculative_info, OspreyConfig& config) {
@@ -527,6 +529,7 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
     po::notify(vm);
 
     if (vm.contains("help")) {
+        print_usage(config.osprey_name, false);
         std::cout << global_opts << std::endl;
         return true;
     }
@@ -592,12 +595,6 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (program_argc == 0) {
-        std::cout << "Error: missing program invocation" << std::endl;
-        print_usage(osprey_argv[0]);
-        return EXIT_FAILURE;
-    }
-
     /* Parse arguments to the Osprey driver program. */
     OspreyConfig config;
     {
@@ -620,6 +617,16 @@ int main(int argc, char** argv) {
 
         config.program_argc = program_argc;
         config.program_argv = program_argv;
+    }
+
+    /*
+     * Exit if program invocation is missing. Wait until now so that --help is
+     * handled appropriately.
+     */
+    if (config.program_argc == 0) {
+        std::cout << "Error: missing program invocation" << std::endl;
+        print_usage(osprey_argv[0]);
+        return EXIT_FAILURE;
     }
 
     if (config.speculative_only) {
