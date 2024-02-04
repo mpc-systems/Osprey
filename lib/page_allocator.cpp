@@ -55,12 +55,12 @@ namespace osprey::lib {
             const Environment& env = Environment::get();
             if (env.is_programmed_mode() || env.is_speculative_mode()) {
                 try {
-                    this->watcher = std::make_unique<memprog::PageFaultWatcher>();
                     if (env.is_programmed_mode()) {
+                        this->watcher = std::make_unique<memprog::PageFaultWatcher>();
                         this->watcher->send_on_unix_socket(parent_comm_fd);
-                        // this->watcher.reset();
+                    } else {
+                        this->watcher = std::make_unique<memprog::PageFaultWatcher>("Speculative ", true);
                     }
-                    // this->watcher->send_on_unix_socket(parent_comm_fd);
                 } catch (std::system_error& se) {
                     osprey_fail(se.what());
                 }

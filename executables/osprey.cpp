@@ -360,7 +360,7 @@ void launch_programmed_process(ProgrammedProcessInfo& programmed_info, OspreyCon
 
 void programmed_backing_thread_function(const OspreyConfig& config, const ProgrammedProcessInfo& programmed_info) {
     osprey::memprog::PageFaultWatcher watcher =
-        osprey::memprog::PageFaultWatcher::receive_from_unix_socket(programmed_info.child_comm_fd);
+        osprey::memprog::PageFaultWatcher::receive_from_unix_socket(programmed_info.child_comm_fd, "Programmed ", true);
 
     /*
      * At this point, we know that the child process is sufficiently

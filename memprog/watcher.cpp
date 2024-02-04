@@ -37,7 +37,9 @@
 #include "lib/page_allocator.hpp"
 
 namespace osprey::memprog {
-    PageFaultWatcher::PageFaultWatcher() {
+    PageFaultWatcher::PageFaultWatcher(const std::string& label, bool print_stats)
+        : page_fault_latencies(label + "Page Fault", print_stats),
+          total_uffd_latencies(label + "Total UFFD", print_stats) {
         this->fault_fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK | UFFD_USER_MODE_ONLY);
         if (this->fault_fd == -1) {
             throw std::system_error(errno, std::generic_category(), "syscall(SYS_userfaultfd)");
@@ -52,7 +54,9 @@ namespace osprey::memprog {
         }
     }
 
-    PageFaultWatcher::PageFaultWatcher(int userfaultfd_fd) : fault_fd(userfaultfd_fd) {
+    PageFaultWatcher::PageFaultWatcher(int userfaultfd_fd, const std::string& label, bool print_stats)
+        : fault_fd(userfaultfd_fd), page_fault_latencies(label + "Page Fault", print_stats),
+          total_uffd_latencies(label + "Total UFFD", print_stats) {
     }
 
     PageFaultWatcher::~PageFaultWatcher() {
@@ -71,6 +75,8 @@ namespace osprey::memprog {
     }
 
     bool PageFaultWatcher::handle_pending_faults(AccessHandler& next_handler, std::size_t batch_size) {
+        this->total_uffd_latencies.start_event();
+
         struct uffd_msg msgs[batch_size];
         ssize_t read_size = read(this->fault_fd, msgs, sizeof(msgs));
         if (read_size == 0) {
@@ -90,7 +96,9 @@ namespace osprey::memprog {
                                          std::to_string(static_cast<int>(msg.event)));
             }
 
+            this->page_fault_latencies.start_event();
             next_handler.handle_access(msg.arg.pagefault.address);
+            this->page_fault_latencies.finish_event();
 
             if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {
                 struct uffdio_continue continue_info;
@@ -122,6 +130,8 @@ namespace osprey::memprog {
                 }
             }
         }
+
+        this->total_uffd_latencies.finish_event();
 
         return false;
     }
@@ -183,7 +193,8 @@ namespace osprey::memprog {
         }
     }
 
-    PageFaultWatcher PageFaultWatcher::receive_from_unix_socket(int unix_fd) {
+    PageFaultWatcher PageFaultWatcher::receive_from_unix_socket(int unix_fd, const std::string& label,
+                                                                bool print_stats) {
         struct msghdr msg = {0};
 
         std::uint8_t ancillary_buffer[CMSG_SPACE(sizeof(int))];
@@ -206,6 +217,6 @@ namespace osprey::memprog {
         }
 
         int fault_fd = *reinterpret_cast<int*>(CMSG_DATA(control_msg));
-        return PageFaultWatcher(fault_fd);
+        return PageFaultWatcher(fault_fd, label, print_stats);
     }
 }

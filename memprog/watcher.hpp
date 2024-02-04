@@ -24,6 +24,7 @@
 #include <cstdlib>
 
 #include "memprog/handler.hpp"
+#include "util/stats.hpp"
 
 namespace osprey::memprog {
     /**
@@ -32,7 +33,7 @@ namespace osprey::memprog {
      */
     class PageFaultWatcher {
     public:
-        PageFaultWatcher();
+        PageFaultWatcher(const std::string& label = "", bool print_stats = false);
         virtual ~PageFaultWatcher();
 
         void watch_virtual_address_range(void* address, std::size_t length);
@@ -44,14 +45,17 @@ namespace osprey::memprog {
         }
 
         void send_on_unix_socket(int unix_fd);
-        static PageFaultWatcher receive_from_unix_socket(int unix_fd);
+        static PageFaultWatcher receive_from_unix_socket(int unix_fd, const std::string& label = "",
+                                                         bool print_stats = false);
 
     private:
-        PageFaultWatcher(int userfaultfd_fd);
+        PageFaultWatcher(int userfaultfd_fd, const std::string& label = "", bool print_stats = false);
 
         static constexpr const std::size_t userfaultfd_batch_size = 8;
 
         int fault_fd;
+        util::DisjointLatencyStreamStats page_fault_latencies;
+        util::DisjointLatencyStreamStats total_uffd_latencies;
     };
 
     void handle_page_faults(PageFaultWatcher& watcher, int exit_fd, AccessHandler& next_handler);
