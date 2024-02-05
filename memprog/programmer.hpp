@@ -22,6 +22,7 @@
 #define OSPREY_MEMPROG_PROGRAMMER_HPP_
 
 #include <cstdint>
+#include <cstdlib>
 
 #include "memprog/circbuffer.hpp"
 #include "memprog/handler.hpp"
@@ -30,7 +31,7 @@
 namespace osprey::memprog {
     class MemoryProgrammer : public AccessHandler {
     public:
-        MemoryProgrammer(int target_process_fd);
+        MemoryProgrammer(pid_t target_pid);
         virtual ~MemoryProgrammer();
 
     protected:

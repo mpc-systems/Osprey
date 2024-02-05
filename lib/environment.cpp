@@ -61,11 +61,27 @@ namespace osprey::lib {
         }
     }
 
+    static ProgrammingAlgorithm detect_programming_algorithm() {
+        const char* programming_algorithm_env_string = std::getenv("OSPREY_PROGRAMMING_ALGORITHM");
+        if (programming_algorithm_env_string == nullptr) {
+            return ProgrammingAlgorithm::Unset;
+        } else if (std::strcmp(programming_algorithm_env_string, "PARENT") == 0) {
+            return ProgrammingAlgorithm::Parent;
+        } else if (std::strcmp(programming_algorithm_env_string, "3PO") == 0) {
+            return ProgrammingAlgorithm::Buffered3PO;
+        } else {
+            return ProgrammingAlgorithm::Unrecognized;
+        }
+    }
+
     Environment::Environment() {
         this->mode = detect_mode();
         this->aliased_segment_size = detect_unsigned_integer<std::size_t>("OSPREY_ALIASED_SEGMENT_SIZE");
         this->window_size = detect_unsigned_integer<std::size_t>("OSPREY_WINDOW_SIZE");
         this->tracing_algorithm = detect_tracing_algorithm();
+        this->lookahead = detect_unsigned_integer<std::size_t>("OSPREY_LOOKAHEAD");
+        this->batch_size = detect_unsigned_integer<std::size_t>("OSPREY_BATCH_SIZE");
+        this->programming_algorithm = detect_programming_algorithm();
     }
 
     const Environment& Environment::get() {

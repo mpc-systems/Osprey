@@ -35,6 +35,7 @@
 #include "lib/environment.hpp"
 #include "lib/page.hpp"
 #include "memprog/handler.hpp"
+#include "memprog/programmer.hpp"
 #include "memprog/tracer.hpp"
 #include "memprog/watcher.hpp"
 
@@ -56,8 +57,7 @@ namespace osprey::lib {
             if (env.is_programmed_mode() || env.is_speculative_mode()) {
                 try {
                     if (env.is_programmed_mode()) {
-                        this->watcher = std::make_unique<memprog::PageFaultWatcher>();
-                        this->watcher->send_on_unix_socket(parent_comm_fd);
+                        this->watcher = std::make_unique<memprog::PageFaultWatcher>("Programmed ", true);
                     } else {
                         this->watcher = std::make_unique<memprog::PageFaultWatcher>("Speculative ", true);
                     }
@@ -114,9 +114,17 @@ namespace osprey::lib {
     public:
         RegularPageAllocator() {
             this->create_anonymous_mapping();
+
+            if (Environment::get().is_programmed_mode()) {
+                this->spawn_fault_handler_thread();
+            }
         }
 
         virtual ~RegularPageAllocator() {
+            if (Environment::get().is_programmed_mode()) {
+                this->exit_fault_handler_thread();
+            }
+
             this->unmap_region();
         }
 
@@ -141,6 +149,62 @@ namespace osprey::lib {
 
             return rv;
         }
+
+    private:
+        void fault_handler_thread() {
+            const Environment& env = Environment::get();
+
+            try {
+                memprog::NoOpSinkHandler no_op_handler;
+                memprog::OutputAccessHandler output_handler(memprog_fd, no_op_handler);
+                std::unique_ptr<memprog::AccessHandler> tracer;
+                switch (env.get_programming_algorithm()) {
+                case ProgrammingAlgorithm::Unset:
+                    return;
+                case ProgrammingAlgorithm::Parent:
+                    if (close(memprog_fd) != 0) {
+                        osprey_fail_perror("close(memprog_fd)");
+                    }
+                    this->watcher->send_on_unix_socket(parent_comm_fd);
+                    break;
+                case ProgrammingAlgorithm::Buffered3PO: {
+                    memprog::Buffered3POProgrammer buffered_3po_programmer(-1, memprog_fd, env.get_lookahead(),
+                                                                           env.get_batch_size());
+                    program_memory_with_buffered_trace(*this->watcher, buffered_3po_programmer,
+                                                       this->fault_handler_exit_fd);
+                    break;
+                }
+                case ProgrammingAlgorithm::Unrecognized:
+                default:
+                    osprey_fail("unrecognized tracing algorithm");
+                    break;
+                }
+            } catch (std::system_error& se) {
+                osprey_fail(se.what());
+            }
+        }
+
+        void spawn_fault_handler_thread() {
+            this->fault_handler_exit_fd = eventfd(0, EFD_NONBLOCK);
+            if (this->fault_handler_exit_fd == -1) {
+                osprey_fail_perror("eventfd");
+            }
+            this->fault_handler = std::thread(&RegularPageAllocator::fault_handler_thread, this);
+        }
+
+        void exit_fault_handler_thread() {
+            {
+                const constexpr std::uint64_t one = 1;
+                if (write(this->fault_handler_exit_fd, &one, sizeof(one)) == -1) {
+                    osprey_fail_perror("write");
+                }
+            }
+            this->fault_handler.join();
+            close(this->fault_handler_exit_fd);
+        }
+
+        std::thread fault_handler;
+        int fault_handler_exit_fd;
     };
 
     class SpeculativePageAllocator final : public PageAllocator {

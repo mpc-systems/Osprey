@@ -44,6 +44,13 @@ namespace osprey::lib {
         FIFO = 3,
     };
 
+    enum class ProgrammingAlgorithm : std::uint8_t {
+        Unrecognized = 0,
+        Unset = 1,
+        Parent = 2,
+        Buffered3PO = 3,
+    };
+
     class Environment {
     public:
         static const Environment& get();
@@ -72,6 +79,18 @@ namespace osprey::lib {
             return this->tracing_algorithm;
         }
 
+        inline std::size_t get_lookahead() const {
+            return this->lookahead;
+        }
+
+        inline std::size_t get_batch_size() const {
+            return this->batch_size;
+        }
+
+        inline ProgrammingAlgorithm get_programming_algorithm() const {
+            return this->programming_algorithm;
+        }
+
     private:
         Environment();
 
@@ -79,6 +98,9 @@ namespace osprey::lib {
         std::size_t aliased_segment_size;
         std::size_t window_size;
         TracingAlgorithm tracing_algorithm;
+        std::size_t lookahead;
+        std::size_t batch_size;
+        ProgrammingAlgorithm programming_algorithm;
     };
 
     static inline void osprey_fail_perror(std::string message) {

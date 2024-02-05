@@ -57,6 +57,7 @@ struct OspreyConfig {
     bool trace_to_stdout;
 
     bool programmed_only;
+    bool program_from_parent;
     std::string programming_algorithm;
     std::size_t lookahead;
     std::size_t batch_size;
@@ -285,9 +286,16 @@ void launch_programmed_process(ProgrammedProcessInfo& programmed_info, OspreyCon
             std::exit(EXIT_FAILURE);
         }
 
-        if (setenv("OSPREY_PROGRAMMING_ALGORITHM", config.programming_algorithm.c_str(), 1) != 0) {
-            std::perror("setenv");
-            std::exit(EXIT_FAILURE);
+        if (config.program_from_parent) {
+            if (setenv("OSPREY_PROGRAMMING_ALGORITHM", "PARENT", 1) != 0) {
+                std::perror("setenv");
+                std::exit(EXIT_FAILURE);
+            }
+        } else {
+            if (setenv("OSPREY_PROGRAMMING_ALGORITHM", config.programming_algorithm.c_str(), 1) != 0) {
+                std::perror("setenv");
+                std::exit(EXIT_FAILURE);
+            }
         }
 
         /* Set up pipe for memory info. */
@@ -389,41 +397,56 @@ int programmed_only(OspreyConfig& config) {
     }
 
     launch_programmed_process(programmed_info, config, trace_fd);
-    programmed_info.trace_fd = trace_fd;
-    programmed_info.backing_thread = std::thread([&config, &programmed_info]() {
-        programmed_backing_thread_function(config, programmed_info);
-    });
 
-    /*
-     * Wait for child to exit, but don't call wait(); let it exist as a zombie
-     * process for the time being.
-     */
-    {
-        struct pollfd child_poll;
-        child_poll.fd = programmed_info.child_fd;
-        child_poll.events = POLLIN;
-        if (poll(&child_poll, 1, -1) != 1) {
-            std::perror("poll");
+    if (config.program_from_parent) {
+        programmed_info.trace_fd = trace_fd;
+        programmed_info.backing_thread = std::thread([&config, &programmed_info]() {
+            programmed_backing_thread_function(config, programmed_info);
+        });
+
+        /*
+         * Wait for child to exit, but don't call wait(); let it exist as a zombie
+         * process for the time being.
+         */
+        {
+            struct pollfd child_poll;
+            child_poll.fd = programmed_info.child_fd;
+            child_poll.events = POLLIN;
+            if (poll(&child_poll, 1, -1) != 1) {
+                std::perror("poll");
+                return EXIT_FAILURE;
+            }
+            if (child_poll.revents != POLLIN) {
+                std::cerr << "Unexpected poll event" << std::endl;
+                return EXIT_FAILURE;
+            }
+        }
+
+        /* Child has exited; now signal the backing thread to exit, and wait for it to do so. */
+        {
+            const constexpr std::uint64_t one = 1;
+            if (write(programmed_info.exit_fd, &one, sizeof(one)) == -1) {
+                std::perror("write");
+                return EXIT_FAILURE;
+            }
+        }
+        programmed_info.backing_thread.join();
+
+        /* Now, reap the zombie child. */
+        {
+            int child_status;
+            if (waitpid(programmed_info.child_pid, &child_status, 0) != programmed_info.child_pid) {
+                std::perror("waitpid");
+                return EXIT_FAILURE;
+            }
+        }
+    } else {
+        if (close(trace_fd) != 0) {
+            std::perror("close(trace_fd)");
             return EXIT_FAILURE;
         }
-        if (child_poll.revents != POLLIN) {
-            std::cerr << "Unexpected poll event" << std::endl;
-            return EXIT_FAILURE;
-        }
-    }
 
-    /* Child has exited; now signal the backing thread to exit, and wait for it to do so. */
-    {
-        const constexpr std::uint64_t one = 1;
-        if (write(programmed_info.exit_fd, &one, sizeof(one)) == -1) {
-            std::perror("write");
-            return EXIT_FAILURE;
-        }
-    }
-    programmed_info.backing_thread.join();
-
-    /* Now, reap the zombie child. */
-    {
+        /* Reap the child. */
         int child_status;
         if (waitpid(programmed_info.child_pid, &child_status, 0) != programmed_info.child_pid) {
             std::perror("waitpid");
@@ -449,51 +472,71 @@ int speculative_and_programmed(OspreyConfig& config) {
         std::perror("eventfd");
         return EXIT_FAILURE;
     }
-    programmed_info.trace_fd = speculative_info.child_memprog_fd;
-    programmed_info.backing_thread = std::thread([&config, &programmed_info]() {
-        programmed_backing_thread_function(config, programmed_info);
-    });
+    if (config.program_from_parent) {
+        programmed_info.trace_fd = speculative_info.child_memprog_fd;
+        programmed_info.backing_thread = std::thread([&config, &programmed_info]() {
+            programmed_backing_thread_function(config, programmed_info);
+        });
 
-    /*
-     * Wait for child to exit, but don't call wait(); let it exist as a zombie
-     * process for the time being.
-     */
-    {
-        struct pollfd child_poll;
-        child_poll.fd = programmed_info.child_fd;
-        child_poll.events = POLLIN;
-        if (poll(&child_poll, 1, -1) != 1) {
-            std::perror("poll");
+        /*
+         * Wait for child to exit, but don't call wait(); let it exist as a zombie
+         * process for the time being.
+         */
+        {
+            struct pollfd child_poll;
+            child_poll.fd = programmed_info.child_fd;
+            child_poll.events = POLLIN;
+            if (poll(&child_poll, 1, -1) != 1) {
+                std::perror("poll");
+                return EXIT_FAILURE;
+            }
+            if (child_poll.revents != POLLIN) {
+                std::cerr << "Unexpected poll event" << std::endl;
+                return EXIT_FAILURE;
+            }
+        }
+
+        /* Child has exited; now signal the backing thread to exit, and wait for it to do so. */
+        {
+            const constexpr std::uint64_t one = 1;
+            if (write(programmed_info.exit_fd, &one, sizeof(one)) == -1) {
+                std::perror("write");
+                return EXIT_FAILURE;
+            }
+        }
+        programmed_info.backing_thread.join();
+
+        /* Now, reap the zombie child. */
+        {
+            int child_status;
+            if (waitpid(programmed_info.child_pid, &child_status, 0) != programmed_info.child_pid) {
+                std::perror("waitpid");
+                return EXIT_FAILURE;
+            }
+        }
+
+        /* Now, reap the speculative child. */
+        {
+            int child_status;
+            if (waitpid(speculative_info.child_pid, &child_status, 0) != speculative_info.child_pid) {
+                std::perror("waitpid");
+                return EXIT_FAILURE;
+            }
+        }
+    } else {
+        if (close(speculative_info.child_memprog_fd) != 0) {
+            std::perror("close(memprog_fd)");
             return EXIT_FAILURE;
         }
-        if (child_poll.revents != POLLIN) {
-            std::cerr << "Unexpected poll event" << std::endl;
-            return EXIT_FAILURE;
-        }
-    }
 
-    /* Child has exited; now signal the backing thread to exit, and wait for it to do so. */
-    {
-        const constexpr std::uint64_t one = 1;
-        if (write(programmed_info.exit_fd, &one, sizeof(one)) == -1) {
-            std::perror("write");
-            return EXIT_FAILURE;
-        }
-    }
-    programmed_info.backing_thread.join();
-
-    /* Now, reap the zombie child. */
-    {
+        /* Reap the programmed child. */
         int child_status;
         if (waitpid(programmed_info.child_pid, &child_status, 0) != programmed_info.child_pid) {
             std::perror("waitpid");
             return EXIT_FAILURE;
         }
-    }
 
-    /* Now, reap the speculative child. */
-    {
-        int child_status;
+        /* Reap the speculative child. */
         if (waitpid(speculative_info.child_pid, &child_status, 0) != speculative_info.child_pid) {
             std::perror("waitpid");
             return EXIT_FAILURE;
@@ -509,7 +552,9 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
     po::options_description global_opts("Global options");
     global_opts.add_options()("help", "produce help message")(
         "speculative-only", po::bool_switch(&config.speculative_only), "only run speculative pass")(
-        "programmed-only", po::bool_switch(&config.programmed_only), "only run programmed pass")(
+        "programmed-only", po::bool_switch(&config.programmed_only),
+        "only run programmed pass")("program-from-parent", po::bool_switch(&config.program_from_parent),
+                                    "process trace and run programming logic in parent process")(
         "aliased-segment-size", po::value<std::size_t>(&config.aliased_segment_size)->default_value(16),
         "size (in pages) of aliased segment during speculation (if 0, aliasing is not used)")(
         "tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("MICROSET"),
