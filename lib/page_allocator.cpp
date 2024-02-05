@@ -57,7 +57,16 @@ namespace osprey::lib {
             if (env.is_programmed_mode() || env.is_speculative_mode()) {
                 try {
                     if (env.is_programmed_mode()) {
-                        this->watcher = std::make_unique<memprog::PageFaultWatcher>("Programmed ", true);
+                        if (env.get_programming_algorithm() == ProgrammingAlgorithm::Parent) {
+                            this->watcher = std::make_unique<memprog::PageFaultWatcher>("Programmed ", false);
+                            /*
+                             * Nothing wrong with sending it to the parent
+                             * here, but it was more convenient to just spawn
+                             * the thread and do it there.
+                             */
+                        } else {
+                            this->watcher = std::make_unique<memprog::PageFaultWatcher>("Programmed ", true);
+                        }
                     } else {
                         this->watcher = std::make_unique<memprog::PageFaultWatcher>("Speculative ", true);
                     }
@@ -169,7 +178,7 @@ namespace osprey::lib {
                     break;
                 case ProgrammingAlgorithm::Buffered3PO: {
                     memprog::Buffered3POProgrammer buffered_3po_programmer(-1, memprog_fd, env.get_lookahead(),
-                                                                           env.get_batch_size());
+                                                                           env.get_batch_size(), true);
                     program_memory_with_buffered_trace(*this->watcher, buffered_3po_programmer,
                                                        this->fault_handler_exit_fd);
                     break;

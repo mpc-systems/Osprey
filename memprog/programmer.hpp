@@ -27,11 +27,12 @@
 #include "memprog/circbuffer.hpp"
 #include "memprog/handler.hpp"
 #include "memprog/watcher.hpp"
+#include "util/stats.hpp"
 
 namespace osprey::memprog {
     class MemoryProgrammer : public AccessHandler {
     public:
-        MemoryProgrammer(pid_t target_pid);
+        MemoryProgrammer(pid_t target_pid, bool print_stats = false);
         virtual ~MemoryProgrammer();
 
     protected:
@@ -42,11 +43,15 @@ namespace osprey::memprog {
     private:
         int target_fd;
         int pagemap_fd;
+
+        util::DisjointLatencyStreamStats is_mapped_latencies;
+        util::DisjointLatencyStreamStats unmap_latencies;
+        util::DisjointLatencyStreamStats prefetch_latencies;
     };
 
     class BufferedProgrammer : public MemoryProgrammer {
     public:
-        BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity);
+        BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity, bool print_stats = false);
 
         bool buffer_trace();
 
@@ -75,7 +80,7 @@ namespace osprey::memprog {
     class Buffered3POProgrammer : public BufferedProgrammer {
     public:
         Buffered3POProgrammer(pid_t target_pid, int trace_fd, std::size_t num_lookahead_accesses,
-                              std::size_t prefetch_batch_size);
+                              std::size_t prefetch_batch_size, bool print_stats = false);
         virtual ~Buffered3POProgrammer();
 
         void handle_access(std::uintptr_t page_access) override;

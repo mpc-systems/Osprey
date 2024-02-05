@@ -376,7 +376,7 @@ void programmed_backing_thread_function(const OspreyConfig& config, const Progra
      * file may appear to be empty.
      */
     osprey::memprog::Buffered3POProgrammer buffered_3po_programmer(programmed_info.child_pid, programmed_info.trace_fd,
-                                                                   config.lookahead, config.batch_size);
+                                                                   config.lookahead, config.batch_size, true);
     program_memory_with_buffered_trace(watcher, buffered_3po_programmer, programmed_info.exit_fd);
 }
 

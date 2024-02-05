@@ -44,7 +44,9 @@
 static constexpr const bool debug = false;
 
 namespace osprey::memprog {
-    MemoryProgrammer::MemoryProgrammer(pid_t target_pid) {
+    MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
+        : is_mapped_latencies("is_mapped", print_stats), unmap_latencies("unmap", print_stats),
+          prefetch_latencies("prefetch", print_stats) {
         if (target_pid <= 0) {
             this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
             if (this->pagemap_fd == -1) {
@@ -79,6 +81,8 @@ namespace osprey::memprog {
     }
 
     bool MemoryProgrammer::is_mapped(std::uintptr_t address) {
+        this->is_mapped_latencies.start_event();
+
         std::uint64_t pagemap_entry;
         off_t offset = static_cast<off_t>(lib::page_number(address)) * sizeof(pagemap_entry);
 
@@ -96,11 +100,15 @@ namespace osprey::memprog {
             throw std::system_error(errno, std::generic_category(), "pread64(pagemap)");
         }
 
+        this->is_mapped_latencies.finish_event();
+
         /* Present bit is MSB. */
         return (pagemap_entry >> 63) != 0;
     }
 
     void MemoryProgrammer::unmap_page(std::uintptr_t page_address) {
+        this->unmap_latencies.start_event();
+
         if (this->target_fd == -1) {
             if (madvise(reinterpret_cast<void*>(page_address), lib::page_size, MADV_PAGEOUT) != 0) {
                 throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
@@ -115,9 +123,13 @@ namespace osprey::memprog {
                 throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise, MADV_PAGEOUT)");
             }
         }
+
+        this->unmap_latencies.finish_event();
     }
 
     void MemoryProgrammer::prefetch_page(std::uintptr_t page_address) {
+        this->prefetch_latencies.start_event();
+
         if (this->target_fd == -1) {
             if (madvise(reinterpret_cast<void*>(page_address), lib::page_size, MADV_WILLNEED) != 0) {
                 throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
@@ -132,10 +144,13 @@ namespace osprey::memprog {
                 throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise, MADV_WILLNEED)");
             }
         }
+
+        this->prefetch_latencies.finish_event();
     }
 
-    BufferedProgrammer::BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity)
-        : MemoryProgrammer(target_pid), trace_fd(input_trace_fd), buffer(buffer_capacity), extra_bytes(0),
+    BufferedProgrammer::BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity,
+                                           bool print_stats)
+        : MemoryProgrammer(target_pid, print_stats), trace_fd(input_trace_fd), buffer(buffer_capacity), extra_bytes(0),
           trace_complete(false) {
     }
 
@@ -230,8 +245,8 @@ namespace osprey::memprog {
     }
 
     Buffered3POProgrammer::Buffered3POProgrammer(pid_t target_pid, int trace_fd, std::size_t num_lookahead_accesses,
-                                                 std::size_t prefetch_batch_size)
-        : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size),
+                                                 std::size_t prefetch_batch_size, bool print_stats)
+        : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), buffer_start_seq(0), next_prefetch_seq(0),
           key_page_seq(SIZE_MAX), key_page_address(UINTPTR_MAX), programming_complete(false) {
     }
