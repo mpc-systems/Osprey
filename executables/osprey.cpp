@@ -62,6 +62,8 @@ struct OspreyConfig {
     std::size_t lookahead;
     std::size_t batch_size;
 
+    bool cleanup;
+
     int program_argc;
     char** program_argv;
 };
@@ -553,8 +555,9 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
     global_opts.add_options()("help", "produce help message")(
         "speculative-only", po::bool_switch(&config.speculative_only), "only run speculative pass")(
         "programmed-only", po::bool_switch(&config.programmed_only),
-        "only run programmed pass")("program-from-parent", po::bool_switch(&config.program_from_parent),
-                                    "process trace and run programming logic in parent process")(
+        "only run programmed pass")("cleanup", po::bool_switch(&config.cleanup), "clean up overlays")(
+        "program-from-parent", po::bool_switch(&config.program_from_parent),
+        "process trace and run programming logic in parent process")(
         "aliased-segment-size", po::value<std::size_t>(&config.aliased_segment_size)->default_value(16),
         "size (in pages) of aliased segment during speculation (if 0, aliasing is not used)")(
         "tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("MICROSET"),

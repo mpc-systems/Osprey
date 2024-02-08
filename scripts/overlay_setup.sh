@@ -12,4 +12,4 @@ mkdir -p $upper_dir
 mkdir -p $work_dir
 mkdir -p $merged_dir
 
-strace mount -t overlay overlay -olowerdir=/,upperdir=$upper_dir,workdir=$work_dir $merged_dir
+mount -t overlay overlay -olowerdir=/,upperdir=$upper_dir,workdir=$work_dir $merged_dir
