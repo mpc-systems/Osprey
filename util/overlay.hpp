@@ -18,11 +18,42 @@
  * along with Osprey. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#ifndef OSPREY_UTIL_OVERLAY_HPP_
+#define OSPREY_UTIL_OVERLAY_HPP_
+
+#include <filesystem>
+#include <list>
 #include <string>
 
 namespace osprey::util {
-    void create_overlay(const std::string& name);
-    void use_overlay(const std::string& name);
-    void delete_overlay(const std::string& name);
-    void delete_all_overlays();
+    static const std::string overlay_dir_prefix = "osprey-overlay";
+    static const int overlay_dir_rand_len = 8;
+
+    static const std::string overlay_root_suffix = "/overlay-root";
+    static const std::string overlay_upper_suffix = "/overlay-upper";
+    static const std::string overlay_work_suffix = "/overlay-work";
+
+    class Overlay {
+    public:
+        static std::unique_ptr<Overlay> create_overlay();
+        void use_overlay();
+        void cleanup_overlay(bool preserve_dir);
+        static void delete_all_overlays();
+
+    private:
+        Overlay(std::string name, std::filesystem::path cwd_on_creation, std::list<std::string> mount_lineage);
+        
+        static std::string gen_rand_overlay_name();
+        static std::list<std::string> discover_mount_lineage(std::filesystem::path p);
+        static void check_exists_and_make_directory(std::string directory_path);
+        void perform_mount(std::string mount_path);
+        void unmount_overlay();
+        static void delete_directories(const std::string& name);
+
+        std::string name;
+        std::filesystem::path cwd_on_creation;
+        std::list<std::string> mount_lineage;
+    };
 }
+
+#endif

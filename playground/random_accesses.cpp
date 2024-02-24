@@ -20,7 +20,10 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <fstream>
 #include <iostream>
+#include <ostream>
 #include <random>
 #include <string>
 
@@ -32,6 +35,11 @@ int main(int argc, char** argv) {
         std::cout << argv[0] << "num_pages num_accesses seed" << std::endl;
         return EXIT_FAILURE;
     }
+
+    std::ofstream data_file("random_accesses.txt");
+    const char* overlay_data = "This should only be in the overlay";
+    data_file.write(overlay_data, strlen(overlay_data));
+    data_file.close();
 
     std::size_t num_pages = static_cast<std::size_t>(std::stoull(argv[1]));
     std::size_t num_accesses = static_cast<std::size_t>(std::stoull(argv[2]));
