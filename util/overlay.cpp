@@ -47,8 +47,7 @@ namespace osprey::util {
         std::unique_ptr<Overlay> new_overlay = std::unique_ptr<Overlay>(new Overlay(name, cwd, mount_lineage));
 
         check_exists_and_make_directory(name);
-        for (std::list<std::string>::iterator it = mount_lineage.begin();
-                it != mount_lineage.end(); it++) {
+        for (std::list<std::string>::iterator it = mount_lineage.begin(); it != mount_lineage.end(); it++) {
             std::string full_path = name + *it;
             if (*it == "/") {
                 check_exists_and_make_directory(full_path + overlay_root_suffix);
@@ -62,9 +61,9 @@ namespace osprey::util {
         return new_overlay;
     }
 
-    void Overlay::use_overlay() {
-        for (std::list<std::string>::iterator it = this->mount_lineage.begin();
-                it != this->mount_lineage.end(); it++) {
+    void Overlay::use_overlay() const {
+        for (std::list<std::string>::const_iterator it = this->mount_lineage.begin(); it != this->mount_lineage.end();
+             it++) {
             this->perform_mount(*it);
         }
         const std::string new_root = this->cwd_on_creation.string() + "/" + name + overlay_root_suffix;
@@ -90,18 +89,18 @@ namespace osprey::util {
         }
     }
 
-    Overlay::Overlay(std::string name, std::filesystem::path cwd_on_creation, std::list<std::string> mount_lineage) : name(name), cwd_on_creation(cwd_on_creation), mount_lineage(mount_lineage) {
+    Overlay::Overlay(std::string name, std::filesystem::path cwd_on_creation, std::list<std::string> mount_lineage)
+        : name(name), cwd_on_creation(cwd_on_creation), mount_lineage(mount_lineage) {
     }
 
     std::string Overlay::gen_rand_overlay_name() {
-        std::string chars(
-            "abcdefghijklmnopqrstuvwxyz"
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-            "1234567890");
+        std::string chars("abcdefghijklmnopqrstuvwxyz"
+                          "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                          "1234567890");
         boost::random::random_device rng;
         boost::random::uniform_int_distribution<> index_dist(0, chars.size() - 1);
         std::string rand_s;
-        for(int i = 0; i < overlay_dir_rand_len; ++i) {
+        for (int i = 0; i < overlay_dir_rand_len; ++i) {
             rand_s += chars[index_dist(rng)];
         }
         return overlay_dir_prefix + "-" + rand_s;
@@ -136,25 +135,26 @@ namespace osprey::util {
         }
     }
 
-    void Overlay::perform_mount(std::string mount_path) {
+    void Overlay::perform_mount(std::string mount_path) const {
         std::string lowerdir = mount_path;
-        if (mount_path == "/")
+        if (mount_path == "/") {
             mount_path = "";
+        }
         const std::string overlay_data = "lowerdir=" + lowerdir + ",upperdir=" + this->name + mount_path +
-                                            overlay_upper_suffix + ",workdir=" + this->name + mount_path +
-                                            overlay_work_suffix;
+                                         overlay_upper_suffix + ",workdir=" + this->name + mount_path +
+                                         overlay_work_suffix;
         if (mount("overlay", (this->name + overlay_root_suffix + mount_path).c_str(), "overlay", MS_NOATIME,
-                    overlay_data.c_str()) == -1) {
+                  overlay_data.c_str()) == -1) {
             osprey::lib::osprey_fail_perror("Mount failed");
         }
     }
-    
+
     void Overlay::unmount_overlay() {
         if (chroot("/") == -1) {
             osprey::lib::osprey_fail_perror("Change to root failed");
         }
         for (std::list<std::string>::reverse_iterator rit = this->mount_lineage.rbegin();
-                rit != this->mount_lineage.rend(); rit++) {
+             rit != this->mount_lineage.rend(); rit++) {
             std::string mount_point = this->name + overlay_root_suffix + *rit;
             if (umount(mount_point.c_str())) {
                 osprey::lib::osprey_fail_perror("Unmount failed");

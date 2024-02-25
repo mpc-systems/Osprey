@@ -36,17 +36,17 @@ namespace osprey::util {
     class Overlay {
     public:
         static std::unique_ptr<Overlay> create_overlay();
-        void use_overlay();
+        void use_overlay() const;
         void cleanup_overlay(bool preserve_dir);
         static void delete_all_overlays();
 
     private:
         Overlay(std::string name, std::filesystem::path cwd_on_creation, std::list<std::string> mount_lineage);
-        
+
         static std::string gen_rand_overlay_name();
         static std::list<std::string> discover_mount_lineage(std::filesystem::path p);
         static void check_exists_and_make_directory(std::string directory_path);
-        void perform_mount(std::string mount_path);
+        void perform_mount(std::string mount_path) const;
         void unmount_overlay();
         static void delete_directories(const std::string& name);
 

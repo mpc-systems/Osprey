@@ -94,7 +94,8 @@ void print_usage(const char* osprey_name, bool show_help_hint = true) {
     }
 }
 
-void launch_speculative_process(SpeculativeProcessInfo& speculative_info, OspreyConfig& config, std::unique_ptr<osprey::util::Overlay>& speculative_overlay) {
+void launch_speculative_process(SpeculativeProcessInfo& speculative_info, OspreyConfig& config,
+                                const osprey::util::Overlay* speculative_overlay) {
     /* For communicating memory access patterns, etc. */
     int memprog_fds[2];
     if (pipe(memprog_fds) != 0) {
@@ -171,9 +172,14 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
             std::exit(EXIT_FAILURE);
         }
 
-        /* Mount overlay */
-        if (!config.no_overlay && speculative_overlay)
+        /* Mount overlay. */
+        if (!config.no_overlay) {
+            if (speculative_overlay != nullptr) {
+                std::cerr << "Fatal bug: overlay enabled but not initialized" << std::endl;
+                std::exit(EXIT_FAILURE);
+            }
             speculative_overlay->use_overlay();
+        }
 
         int rv = execvp(config.program_argv[0], config.program_argv);
         (void) rv;
@@ -246,13 +252,13 @@ void speculative_backing_thread_function(const OspreyConfig& config, const Specu
 int speculative_only(OspreyConfig& config) {
     SpeculativeProcessInfo speculative_info;
 
-    /* Setup overlay for speculative process */
+    /* Setup overlay for speculative process. */
     std::unique_ptr<osprey::util::Overlay> speculative_overlay;
     if (!config.no_overlay) {
         speculative_overlay = osprey::util::Overlay::create_overlay();
     }
 
-    launch_speculative_process(speculative_info, config, speculative_overlay);
+    launch_speculative_process(speculative_info, config, speculative_overlay.get());
 
     speculative_info.backing_thread = std::thread([&config, &speculative_info]() {
         speculative_backing_thread_function(config, speculative_info);
@@ -270,9 +276,10 @@ int speculative_only(OspreyConfig& config) {
         }
     }
 
-    /* Cleanup overlay */
-    if (!config.no_overlay) 
+    /* Cleanup overlay. */
+    if (!config.no_overlay) {
         speculative_overlay->cleanup_overlay(config.preserve_overlay_directories);
+    }
 
     return EXIT_SUCCESS;
 }
@@ -480,13 +487,13 @@ int speculative_and_programmed(OspreyConfig& config) {
     SpeculativeProcessInfo speculative_info;
     ProgrammedProcessInfo programmed_info;
 
-    /* Setup overlay for speculative process */
+    /* Setup overlay for speculative process. */
     std::unique_ptr<osprey::util::Overlay> speculative_overlay;
     if (!config.no_overlay) {
         speculative_overlay = osprey::util::Overlay::create_overlay();
     }
-    
-    launch_speculative_process(speculative_info, config, speculative_overlay);
+
+    launch_speculative_process(speculative_info, config, speculative_overlay.get());
     launch_programmed_process(programmed_info, config, speculative_info.child_memprog_fd);
 
     /* No more communication with the speculative child is necessary. */
@@ -568,9 +575,10 @@ int speculative_and_programmed(OspreyConfig& config) {
         }
     }
 
-    /* Cleanup overlay */
-    if (!config.no_overlay) 
+    /* Cleanup overlay. */
+    if (!config.no_overlay) {
         speculative_overlay->cleanup_overlay(config.preserve_overlay_directories);
+    }
 
     return EXIT_SUCCESS;
 }
@@ -581,11 +589,10 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
     po::options_description global_opts("Global options");
     global_opts.add_options()("help", "produce help message")(
         "speculative-only", po::bool_switch(&config.speculative_only), "only run speculative pass")(
-        "programmed-only", po::bool_switch(&config.programmed_only),
-        "only run programmed pass")(
-        "cleanup-only", po::bool_switch(&config.cleanup_overlays), "only clean up overlays")(
-        "program-from-parent", po::bool_switch(&config.program_from_parent),
-        "process trace and run programming logic in parent process")(
+        "programmed-only", po::bool_switch(&config.programmed_only), "only run programmed pass")(
+        "cleanup-only", po::bool_switch(&config.cleanup_overlays),
+        "only clean up overlays")("program-from-parent", po::bool_switch(&config.program_from_parent),
+                                  "process trace and run programming logic in parent process")(
         "aliased-segment-size", po::value<std::size_t>(&config.aliased_segment_size)->default_value(16),
         "size (in pages) of aliased segment during speculation (if 0, aliasing is not used)")(
         "tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("MICROSET"),
@@ -597,9 +604,10 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
         "trace-to-stdout", po::bool_switch(&config.trace_to_stdout), "write trace in human-readable form to stdout")(
         "programming-algorithm", po::value<std::string>(&config.programming_algorithm)->default_value("3PO"))(
         "lookahead", po::value<std::size_t>(&config.lookahead)->default_value(2000), "lookahead for prefetching")(
-        "batch-size", po::value<std::size_t>(&config.batch_size)->default_value(1024), "batch size for prefetching")(
-        "no-overlay", po::bool_switch(&config.no_overlay), "do not create overlays")(
-        "preserve-overlay-directories", po::bool_switch(&config.preserve_overlay_directories), "do not delete overlay directories");
+        "batch-size", po::value<std::size_t>(&config.batch_size)->default_value(1024),
+        "batch size for prefetching")("no-overlay", po::bool_switch(&config.no_overlay), "do not create overlays")(
+        "preserve-overlay-directories", po::bool_switch(&config.preserve_overlay_directories),
+        "do not delete overlay directories");
 
     po::variables_map vm;
     po::parsed_options parsed = po::parse_command_line(osprey_argc, osprey_argv, global_opts);
