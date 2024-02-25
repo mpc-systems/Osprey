@@ -62,6 +62,7 @@
         "bitset": "cpp",
         "unordered_set": "cpp",
         "typeindex": "cpp",
-        "variant": "cpp"
+        "variant": "cpp",
+        "sstream": "cpp"
     }
 }

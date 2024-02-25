@@ -174,7 +174,7 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
 
         /* Mount overlay. */
         if (!config.no_overlay) {
-            if (speculative_overlay != nullptr) {
+            if (speculative_overlay == nullptr) {
                 std::cerr << "Fatal bug: overlay enabled but not initialized" << std::endl;
                 std::exit(EXIT_FAILURE);
             }

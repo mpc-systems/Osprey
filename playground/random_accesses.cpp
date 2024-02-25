@@ -37,8 +37,8 @@ int main(int argc, char** argv) {
     }
 
     std::ofstream data_file("random_accesses.txt");
-    const char* overlay_data = "This should only be in the overlay";
-    data_file.write(overlay_data, strlen(overlay_data));
+    const char* overlay_data = "This should only be in the overlay.\n";
+    data_file.write(overlay_data, std::strlen(overlay_data));
     data_file.close();
 
     std::size_t num_pages = static_cast<std::size_t>(std::stoull(argv[1]));

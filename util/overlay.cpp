@@ -77,8 +77,9 @@ namespace osprey::util {
 
     void Overlay::cleanup_overlay(bool preserve_dir) {
         this->unmount_overlay();
-        if (!preserve_dir)
+        if (!preserve_dir) {
             delete_directories(this->name);
+        }
     }
 
     void Overlay::delete_all_overlays() {
