@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstdlib>
 
+#include "lib/page.hpp"
 #include "memprog/circbuffer.hpp"
 #include "memprog/handler.hpp"
 #include "memprog/watcher.hpp"
@@ -38,11 +39,17 @@ namespace osprey::memprog {
     protected:
         bool is_mapped(std::uintptr_t address);
         void unmap_page(std::uintptr_t page_address);
-        void prefetch_page(std::uintptr_t page_address);
+        void prefetch_pages(std::uintptr_t page_address, std::size_t size = lib::page_size);
+
+        void prefetch_queue_page(std::uintptr_t page_address);
+        void prefetch_queue_flush();
 
     private:
         int target_fd;
         int pagemap_fd;
+
+        std::uintptr_t queued_prefetch_run_address;
+        std::size_t queued_prefetch_run_size;
 
         util::DisjointLatencyStreamStats is_mapped_latencies;
         util::DisjointLatencyStreamStats unmap_latencies;

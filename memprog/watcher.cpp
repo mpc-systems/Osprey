@@ -39,6 +39,8 @@
 namespace osprey::memprog {
     PageFaultWatcher::PageFaultWatcher(const std::string& label, bool print_stats)
         : page_fault_latencies(label + "Page Fault", print_stats),
+          continue_uffd_latencies(label + "Continue-UFFD", print_stats),
+          zeropage_uffd_latencies(label + "ZeroPage-UFFD", print_stats),
           total_uffd_latencies(label + "Total UFFD", print_stats) {
         this->fault_fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK | UFFD_USER_MODE_ONLY);
         if (this->fault_fd == -1) {
@@ -106,6 +108,7 @@ namespace osprey::memprog {
                 continue_info.range.len = osprey::lib::page_size;
                 continue_info.mode = 0;
 
+                this->continue_uffd_latencies.start_event();
                 if (ioctl(this->fault_fd, UFFDIO_CONTINUE, &continue_info) == -1) {
                     if (errno == ESRCH) {
                         /* Process exited. */
@@ -114,12 +117,14 @@ namespace osprey::memprog {
                         throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
                     }
                 }
+                this->continue_uffd_latencies.finish_event();
             } else {
                 struct uffdio_zeropage zeropage_info;
                 zeropage_info.range.start = msg.arg.pagefault.address;
-                zeropage_info.range.len = osprey::lib::page_size;
+                zeropage_info.range.len = lib::page_size;
                 zeropage_info.mode = 0;
 
+                this->zeropage_uffd_latencies.start_event();
                 if (ioctl(this->fault_fd, UFFDIO_ZEROPAGE, &zeropage_info) == -1) {
                     if (errno == ESRCH) {
                         /* Process exited. */
@@ -128,6 +133,7 @@ namespace osprey::memprog {
                         throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
                     }
                 }
+                this->zeropage_uffd_latencies.finish_event();
             }
         }
 

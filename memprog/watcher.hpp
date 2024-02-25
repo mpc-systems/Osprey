@@ -56,6 +56,8 @@ namespace osprey::memprog {
         int fault_fd;
         util::DisjointLatencyStreamStats page_fault_latencies;
         util::DisjointLatencyStreamStats total_uffd_latencies;
+        util::DisjointLatencyStreamStats continue_uffd_latencies;
+        util::DisjointLatencyStreamStats zeropage_uffd_latencies;
     };
 
     void handle_page_faults(PageFaultWatcher& watcher, int exit_fd, AccessHandler& next_handler);
