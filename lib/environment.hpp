@@ -47,8 +47,9 @@ namespace osprey::lib {
     enum class ProgrammingAlgorithm : std::uint8_t {
         Unrecognized = 0,
         Unset = 1,
-        Parent = 2,
-        Buffered3PO = 3,
+        WatchOnly = 2,
+        Parent = 3,
+        Buffered3PO = 4,
     };
 
     class Environment {

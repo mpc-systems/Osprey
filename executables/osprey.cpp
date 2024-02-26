@@ -587,27 +587,24 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
     config.osprey_name = osprey_argv[0];
 
     po::options_description global_opts("Global options");
-    global_opts.add_options()("help", "produce help message")(
-        "speculative-only", po::bool_switch(&config.speculative_only), "only run speculative pass")(
-        "programmed-only", po::bool_switch(&config.programmed_only), "only run programmed pass")(
-        "cleanup-only", po::bool_switch(&config.cleanup_overlays),
-        "only clean up overlays")("program-from-parent", po::bool_switch(&config.program_from_parent),
-                                  "process trace and run programming logic in parent process")(
-        "aliased-segment-size", po::value<std::size_t>(&config.aliased_segment_size)->default_value(16),
-        "size (in pages) of aliased segment during speculation (if 0, aliasing is not used)")(
-        "tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("MICROSET"),
-        "algorithm to use for extracting the memory access pattern (MICROSET or FIFO)")(
-        "window-size", po::value<std::size_t>(&config.window_size)->default_value(16384),
-        "window size to use for tracing")(
-        "trace-file", po::value<std::string>(&config.trace_filepath),
-        "write access pattern trace to file at specified path (if empty string, this is disabled)")(
-        "trace-to-stdout", po::bool_switch(&config.trace_to_stdout), "write trace in human-readable form to stdout")(
-        "programming-algorithm", po::value<std::string>(&config.programming_algorithm)->default_value("3PO"))(
-        "lookahead", po::value<std::size_t>(&config.lookahead)->default_value(2000), "lookahead for prefetching")(
-        "batch-size", po::value<std::size_t>(&config.batch_size)->default_value(1024),
-        "batch size for prefetching")("no-overlay", po::bool_switch(&config.no_overlay), "do not create overlays")(
-        "preserve-overlay-directories", po::bool_switch(&config.preserve_overlay_directories),
-        "do not delete overlay directories");
+    // clang-format off
+    global_opts.add_options()
+        ("help", "produce help message")
+        ("speculative-only", po::bool_switch(&config.speculative_only), "only run speculative pass")
+        ("programmed-only", po::bool_switch(&config.programmed_only), "only run programmed pass")
+        ("cleanup-only", po::bool_switch(&config.cleanup_overlays), "only clean up overlays")
+        ("program-from-parent", po::bool_switch(&config.program_from_parent), "process trace and run programming logic in parent process")
+        ("aliased-segment-size", po::value<std::size_t>(&config.aliased_segment_size)->default_value(16), "size (in pages) of aliased segment during speculation (if 0, aliasing is not used)")
+        ("tracing-algorithm", po::value<std::string>(&config.tracing_algorithm)->default_value("MICROSET"), "algorithm to use for extracting the memory access pattern (MICROSET or FIFO)")
+        ("window-size", po::value<std::size_t>(&config.window_size)->default_value(16384), "window size to use for tracing")
+        ("trace-file", po::value<std::string>(&config.trace_filepath), "write access pattern trace to file at specified path (if empty string, this is disabled)")
+        ("trace-to-stdout", po::bool_switch(&config.trace_to_stdout), "write trace in human-readable form to stdout")
+        ("programming-algorithm", po::value<std::string>(&config.programming_algorithm)->default_value("3PO"))
+        ("lookahead", po::value<std::size_t>(&config.lookahead)->default_value(2000), "lookahead for prefetching")
+        ("batch-size", po::value<std::size_t>(&config.batch_size)->default_value(1024), "batch size for prefetching")
+        ("no-overlay", po::bool_switch(&config.no_overlay), "do not create overlays")
+        ("preserve-overlay-directories", po::bool_switch(&config.preserve_overlay_directories), "do not delete overlay directories");
+    // clang-format on
 
     po::variables_map vm;
     po::parsed_options parsed = po::parse_command_line(osprey_argc, osprey_argv, global_opts);
@@ -647,7 +644,12 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
         return true;
     }
 
-    if (config.programming_algorithm != "3PO") {
+    if (config.programming_algorithm == "WATCH_ONLY") {
+        if (!(config.speculative_only || config.programmed_only)) {
+            std::cout << "WATCH_ONLY is only allowed when programming without a trace" << std::endl;
+            return true;
+        }
+    } else if (config.programming_algorithm != "3PO") {
         std::cout << "Invalid value for --programming-algorithm: must be 3PO" << std::endl;
         return true;
     }

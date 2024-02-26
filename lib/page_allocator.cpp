@@ -164,12 +164,18 @@ namespace osprey::lib {
             const Environment& env = Environment::get();
 
             try {
-                memprog::NoOpSinkHandler no_op_handler;
-                memprog::OutputAccessHandler output_handler(memprog_fd, no_op_handler);
                 std::unique_ptr<memprog::AccessHandler> tracer;
                 switch (env.get_programming_algorithm()) {
                 case ProgrammingAlgorithm::Unset:
                     return;
+                case ProgrammingAlgorithm::WatchOnly: {
+                    if (close(memprog_fd) != 0) {
+                        osprey_fail_perror("close(memprog_fd)");
+                    }
+                    memprog::NoOpSinkHandler no_op_handler;
+                    memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, no_op_handler);
+                    break;
+                }
                 case ProgrammingAlgorithm::Parent:
                     if (close(memprog_fd) != 0) {
                         osprey_fail_perror("close(memprog_fd)");
