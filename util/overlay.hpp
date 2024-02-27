@@ -47,7 +47,7 @@ namespace osprey::util {
         static std::list<std::string> discover_mount_lineage(std::filesystem::path p);
         static void check_exists_and_make_directory(std::string directory_path);
         void perform_mount(std::string mount_path) const;
-        void unmount_overlay();
+        static void unmount_overlay(std::list<std::string> mount_lineage, const std::string& name, bool silence_err);
         static void delete_directories(const std::string& name);
 
         std::string name;

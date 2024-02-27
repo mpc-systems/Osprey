@@ -76,15 +76,15 @@ namespace osprey::util {
     }
 
     void Overlay::cleanup_overlay(bool preserve_dir) {
-        this->unmount_overlay();
-        if (!preserve_dir) {
+        unmount_overlay(this->mount_lineage, this->name, false);
+        if (!preserve_dir)
             delete_directories(this->name);
-        }
     }
 
     void Overlay::delete_all_overlays() {
         for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::current_path())) {
             if (entry.path().filename().string().find(overlay_dir_prefix) != std::string::npos) {
+                unmount_overlay(discover_mount_lineage(entry.path()), entry.path().filename(), true);
                 delete_directories(entry.path().filename());
             }
         }
@@ -149,16 +149,17 @@ namespace osprey::util {
             osprey::lib::osprey_fail_perror("Mount failed");
         }
     }
-
-    void Overlay::unmount_overlay() {
+    
+    void Overlay::unmount_overlay(std::list<std::string> mount_lineage, const std::string& name, bool silence_err) {
         if (chroot("/") == -1) {
             osprey::lib::osprey_fail_perror("Change to root failed");
         }
-        for (std::list<std::string>::reverse_iterator rit = this->mount_lineage.rbegin();
-             rit != this->mount_lineage.rend(); rit++) {
-            std::string mount_point = this->name + overlay_root_suffix + *rit;
+        for (std::list<std::string>::reverse_iterator rit = mount_lineage.rbegin();
+                rit != mount_lineage.rend(); rit++) {
+            std::string mount_point = name + overlay_root_suffix + *rit;
             if (umount(mount_point.c_str())) {
-                osprey::lib::osprey_fail_perror("Unmount failed");
+                if (!silence_err)
+                    osprey::lib::osprey_fail_perror("Unmount failed");
             }
         }
     }
