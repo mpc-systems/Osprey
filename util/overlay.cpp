@@ -43,15 +43,18 @@ namespace osprey::util {
         const std::string name = gen_rand_overlay_name();
 
         std::filesystem::path cwd = std::filesystem::current_path();
-        std::list<std::string> mount_lineage = discover_mount_lineage(cwd);
+        std::list<std::pair<std::string, std::string>> mount_lineage = discover_mount_lineage(cwd);
         std::unique_ptr<Overlay> new_overlay = std::unique_ptr<Overlay>(new Overlay(name, cwd, mount_lineage));
 
         check_exists_and_make_directory(name);
-        for (std::list<std::string>::iterator it = mount_lineage.begin(); it != mount_lineage.end(); it++) {
-            std::string full_path = name + *it;
-            if (*it == "/") {
+        for (std::list<std::pair<std::string, std::string>>::iterator it = mount_lineage.begin();
+             it != mount_lineage.end(); it++) {
+            std::string full_path = name + it->first;
+            if (it->first == "/") {
                 check_exists_and_make_directory(full_path + overlay_root_suffix);
                 full_path = name;
+            } else {
+                full_path = full_path + it->second;
             }
             check_exists_and_make_directory(full_path);
             check_exists_and_make_directory(full_path + overlay_work_suffix);
@@ -62,9 +65,9 @@ namespace osprey::util {
     }
 
     void Overlay::use_overlay() const {
-        for (std::list<std::string>::const_iterator it = this->mount_lineage.begin(); it != this->mount_lineage.end();
-             it++) {
-            this->perform_mount(*it);
+        for (std::list<std::pair<std::string, std::string>>::const_iterator it = this->mount_lineage.begin();
+             it != this->mount_lineage.end(); it++) {
+            this->perform_mount(it->first, it->second);
         }
         const std::string new_root = this->cwd_on_creation.string() + "/" + name + overlay_root_suffix;
         if (chroot(new_root.c_str()) == -1) {
@@ -90,7 +93,8 @@ namespace osprey::util {
         }
     }
 
-    Overlay::Overlay(std::string name, std::filesystem::path cwd_on_creation, std::list<std::string> mount_lineage)
+    Overlay::Overlay(std::string name, std::filesystem::path cwd_on_creation,
+                     std::list<std::pair<std::string, std::string>> mount_lineage)
         : name(name), cwd_on_creation(cwd_on_creation), mount_lineage(mount_lineage) {
     }
 
@@ -107,10 +111,10 @@ namespace osprey::util {
         return overlay_dir_prefix + "-" + rand_s;
     }
 
-    std::list<std::string> Overlay::discover_mount_lineage(std::filesystem::path p) {
-        std::list<std::string> lineage;
+    std::list<std::pair<std::string, std::string>> Overlay::discover_mount_lineage(std::filesystem::path p) {
+        std::list<std::pair<std::string, std::string>> lineage;
         if (p.string() == "/") {
-            lineage.push_back("/");
+            lineage.push_back(std::make_pair("/", std::to_string(lineage.size())));
         } else {
             lineage = discover_mount_lineage(p.parent_path());
             FILE* fp;
@@ -118,7 +122,7 @@ namespace osprey::util {
                 struct mntent* mnt;
                 while ((mnt = getmntent(fp))) {
                     if ((strcmp(mnt->mnt_type, "overlay") != 0) && (strcmp(mnt->mnt_dir, p.c_str()) == 0)) {
-                        lineage.push_back(p.string());
+                        lineage.push_back(std::make_pair(p.string(), std::to_string(lineage.size())));
                     }
                 }
                 endmntent(fp);
@@ -136,27 +140,29 @@ namespace osprey::util {
         }
     }
 
-    void Overlay::perform_mount(std::string mount_path) const {
+    void Overlay::perform_mount(std::string mount_path, std::string unique_id) const {
         std::string lowerdir = mount_path;
         if (mount_path == "/") {
             mount_path = "";
+            unique_id = "";
         }
-        const std::string overlay_data = "lowerdir=" + lowerdir + ",upperdir=" + this->name + mount_path +
-                                         overlay_upper_suffix + ",workdir=" + this->name + mount_path +
+        const std::string overlay_data = "lowerdir=" + lowerdir + ",upperdir=" + this->name + mount_path + unique_id +
+                                         overlay_upper_suffix + ",workdir=" + this->name + mount_path + unique_id +
                                          overlay_work_suffix;
         if (mount("overlay", (this->name + overlay_root_suffix + mount_path).c_str(), "overlay", MS_NOATIME,
                   overlay_data.c_str()) == -1) {
             osprey::lib::osprey_fail_perror("Mount failed");
         }
     }
-    
-    void Overlay::unmount_overlay(std::list<std::string> mount_lineage, const std::string& name, bool silence_err) {
+
+    void Overlay::unmount_overlay(std::list<std::pair<std::string, std::string>> mount_lineage, const std::string& name,
+                                  bool silence_err) {
         if (chroot("/") == -1) {
             osprey::lib::osprey_fail_perror("Change to root failed");
         }
-        for (std::list<std::string>::reverse_iterator rit = mount_lineage.rbegin();
-                rit != mount_lineage.rend(); rit++) {
-            std::string mount_point = name + overlay_root_suffix + *rit;
+        for (std::list<std::pair<std::string, std::string>>::reverse_iterator rit = mount_lineage.rbegin();
+             rit != mount_lineage.rend(); rit++) {
+            std::string mount_point = name + overlay_root_suffix + rit->first;
             if (umount(mount_point.c_str())) {
                 if (!silence_err)
                     osprey::lib::osprey_fail_perror("Unmount failed");

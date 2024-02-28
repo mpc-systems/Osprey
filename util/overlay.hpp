@@ -41,18 +41,20 @@ namespace osprey::util {
         static void delete_all_overlays();
 
     private:
-        Overlay(std::string name, std::filesystem::path cwd_on_creation, std::list<std::string> mount_lineage);
+        Overlay(std::string name, std::filesystem::path cwd_on_creation,
+                std::list<std::pair<std::string, std::string>> mount_lineage);
 
         static std::string gen_rand_overlay_name();
-        static std::list<std::string> discover_mount_lineage(std::filesystem::path p);
+        static std::list<std::pair<std::string, std::string>> discover_mount_lineage(std::filesystem::path p);
         static void check_exists_and_make_directory(std::string directory_path);
-        void perform_mount(std::string mount_path) const;
-        static void unmount_overlay(std::list<std::string> mount_lineage, const std::string& name, bool silence_err);
+        void perform_mount(std::string mount_path, std::string unique_id) const;
+        static void unmount_overlay(std::list<std::pair<std::string, std::string>> mount_lineage,
+                                    const std::string& name, bool silence_err);
         static void delete_directories(const std::string& name);
 
         std::string name;
         std::filesystem::path cwd_on_creation;
-        std::list<std::string> mount_lineage;
+        std::list<std::pair<std::string, std::string>> mount_lineage;
     };
 }
 
