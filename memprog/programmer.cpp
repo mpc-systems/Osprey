@@ -35,18 +35,21 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 
 #include "lib/environment.hpp"
 #include "lib/page.hpp"
+#include "lib/page_allocator.hpp"
 #include "memprog/circbuffer.hpp"
 #include "memprog/watcher.hpp"
+#include "util/address.hpp"
 
 static constexpr const bool debug = false;
 
 namespace osprey::memprog {
     MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
-        : queued_prefetch_run_address(0), queued_prefetch_run_size(0), is_mapped_latencies("is_mapped", print_stats),
-          unmap_latencies("unmap", print_stats), prefetch_latencies("prefetch", print_stats) {
+        : is_mapped_latencies("is_mapped", print_stats), unmap_latencies("unmap", print_stats),
+          prefetch_latencies("prefetch", print_stats), prefault_latencies("prefault", print_stats) {
         if (target_pid <= 0) {
             this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
             if (this->pagemap_fd == -1) {
@@ -127,20 +130,29 @@ namespace osprey::memprog {
         this->unmap_latencies.finish_event();
     }
 
-    void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t size) {
+    void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t num_pages) {
+        struct iovec iov;
+        iov.iov_base = reinterpret_cast<void*>(page_address);
+        iov.iov_len = num_pages << lib::page_shift;
+
+        this->prefetch_pages(&iov, 1);
+    }
+
+    void MemoryProgrammer::prefetch_pages(const struct iovec* iov, std::size_t count) {
         this->prefetch_latencies.start_event();
 
         if (this->target_fd == -1) {
-            if (madvise(reinterpret_cast<void*>(page_address), size, MADV_WILLNEED) != 0) {
-                throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
+            for (std::size_t i = 0; i != count; i++) {
+                if (madvise(iov[i].iov_base, iov[i].iov_len, MADV_WILLNEED) != 0) {
+                    throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
+                }
             }
         } else {
-            struct iovec iov;
-            iov.iov_base = reinterpret_cast<void*>(page_address);
-            iov.iov_len = size;
-
-            if (syscall(SYS_process_madvise, this->target_fd, &iov, static_cast<std::size_t>(1), MADV_WILLNEED, 0) !=
-                size) {
+            std::size_t total_bytes = 0;
+            for (std::size_t i = 0; i != count; i++) {
+                total_bytes += iov[i].iov_len;
+            }
+            if (syscall(SYS_process_madvise, this->target_fd, iov, count, MADV_WILLNEED, 0) != total_bytes) {
                 throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise, MADV_WILLNEED)");
             }
         }
@@ -148,31 +160,39 @@ namespace osprey::memprog {
         this->prefetch_latencies.finish_event();
     }
 
-    void MemoryProgrammer::prefetch_queue_page(std::uintptr_t page_address) {
-        if (this->queued_prefetch_run_size == 0) {
-            this->queued_prefetch_run_address = page_address;
-            this->queued_prefetch_run_size = lib::page_size;
-        } else if (this->queued_prefetch_run_address + this->queued_prefetch_run_size == page_address) {
-            this->queued_prefetch_run_size += lib::page_size;
-        } else if (page_address + lib::page_size == this->queued_prefetch_run_address) {
-            this->queued_prefetch_run_address = page_address;
-            this->queued_prefetch_run_size += lib::page_size;
-        } else if (page_address >= this->queued_prefetch_run_address &&
-                   page_address < this->queued_prefetch_run_address + this->queued_prefetch_run_size) {
-            /* Do nothing. */
-        } else {
-            this->prefetch_queue_flush();
-            this->queued_prefetch_run_address = page_address;
-            this->queued_prefetch_run_size = lib::page_size;
-        }
+    void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t num_pages) {
+        struct iovec iov;
+        iov.iov_base = reinterpret_cast<void*>(page_address);
+        iov.iov_len = num_pages << lib::page_shift;
+
+        this->prefault_pages(&iov, 1);
     }
 
-    void MemoryProgrammer::prefetch_queue_flush() {
-        if (this->queued_prefetch_run_size != 0) {
-            this->prefetch_pages(this->queued_prefetch_run_address, this->queued_prefetch_run_size);
-            this->queued_prefetch_run_address = 0;
-            this->queued_prefetch_run_size = 0;
+    void MemoryProgrammer::prefault_pages(const struct iovec* iov, std::size_t count) {
+        this->prefault_latencies.start_event();
+
+        lib::ContentObliviousFaultWatcherPause pause(iov, count);
+
+        if (count != 0) {
+            if (this->target_fd == -1) {
+                for (std::size_t i = 0; i != count; i++) {
+                    if (madvise(iov[i].iov_base, iov[i].iov_len, MADV_POPULATE_WRITE) != 0) {
+                        throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE_WRITE)");
+                    }
+                }
+            } else {
+                std::size_t total_bytes = 0;
+                for (std::size_t i = 0; i != count; i++) {
+                    total_bytes += iov[i].iov_len;
+                }
+                if (syscall(SYS_process_madvise, this->target_fd, iov, count, MADV_POPULATE_WRITE, 0) != total_bytes) {
+                    throw std::system_error(errno, std::generic_category(),
+                                            "syscall(SYS_process_madvise, MADV_POPULATE_WRITE)");
+                }
+            }
         }
+
+        this->prefault_latencies.finish_event();
     }
 
     BufferedProgrammer::BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity,
@@ -292,6 +312,8 @@ namespace osprey::memprog {
             /* Buffer should start right after the current key page. */
             assert(this->key_page_seq + 1 == this->buffer_start_seq);
 
+            std::unordered_set<std::uintptr_t> prefaulted;
+
             if constexpr (debug) {
                 if (this->key_page_seq == SIZE_MAX) {
                     std::cout << "At first page fault" << std::endl;
@@ -318,13 +340,36 @@ namespace osprey::memprog {
                 }
 
                 /* Prefetch the page. */
-                this->prefetch_queue_page(this->buffer[prefetch_idx]);
+                this->prefetch_vectorizer.add_range(reinterpret_cast<void*>(this->buffer[prefetch_idx]),
+                                                    lib::page_size);
             }
+
+            /* At this point, batch_size + lookahead pages are buffered. */
+
+            /*
+             * Prefault pages that will be accessed before we hit the next key page, excluding
+             * ones that we just prefetched. Note that, if lookahead < batch_size, then not all
+             * pages are prefetched.
+             */
+            for (std::size_t prefault_seq = this->key_page_seq + 1; prefault_seq != this->next_prefetch_seq;
+                 prefault_seq++) {
+                std::size_t prefault_idx = prefault_seq - this->buffer_start_seq;
+
+                /*
+                 * Don't prefault the current key page. That would unblock the
+                 * target thread/process, currently blocked on userfaultfd.
+                 */
+                if (this->buffer[prefault_idx] != this->key_page_address) {
+                    /* Prefault the page. */
+                    this->prefault_vectorizer.add_range(reinterpret_cast<void*>(this->buffer[prefault_idx]),
+                                                        lib::page_size);
+                    prefaulted.insert(this->buffer[prefault_idx]);
+                }
+            }
+
             this->next_prefetch_seq = prefetch_end_seq;
 
-            /* At this point, the batch_size + lookahead pages are buffered. */
-
-            /* Identify the next key page. */
+            /* Identify the next key page, starting at batch_size entries after the previous key page. */
             this->buffer.finish_read(this->batch_size);
             this->buffer_start_seq += this->batch_size;
 
@@ -343,13 +388,15 @@ namespace osprey::memprog {
                 }
 
                 page_address = *this->buffer.start_read_unchecked();
-                this->prefetch_queue_page(page_address);
                 this->buffer.finish_read();
                 this->buffer_start_seq++;
-            } while (this->is_mapped(page_address));
+            } while (prefaulted.contains(page_address) || this->is_mapped(page_address));
             this->key_page_seq = this->buffer_start_seq - 1;
             this->key_page_address = page_address;
-            this->next_prefetch_seq = std::max(prefetch_end_seq, this->key_page_seq);
+
+            /* Prefetch the key page, but don't prefault it. */
+            this->prefetch_vectorizer.add_range(reinterpret_cast<void*>(page_address), lib::page_size);
+            this->next_prefetch_seq = std::max(prefetch_end_seq, this->key_page_seq + 1);
 
             if constexpr (debug) {
                 std::cout << "Key page: " << this->key_page_seq << " (" << std::hex << this->key_page_address
@@ -359,7 +406,17 @@ namespace osprey::memprog {
             /* TODO: minimize sequence numbers to avoid overflow. */
 
         all_done:
-            this->prefetch_queue_flush();
+            /* Actually prefetch and prefault. */
+            {
+                auto [iov, size] = this->prefetch_vectorizer.get_vector();
+                this->prefetch_pages(iov, size);
+                this->prefetch_vectorizer.clear();
+            }
+            {
+                auto [iov, size] = this->prefault_vectorizer.get_vector();
+                this->prefault_pages(iov, size);
+                this->prefault_vectorizer.clear();
+            }
         }
     }
 

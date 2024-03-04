@@ -644,13 +644,13 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
         return true;
     }
 
-    if (config.programming_algorithm == "WATCH_ONLY") {
+    if (config.programming_algorithm == "WATCH_ONLY" || config.programming_algorithm == "WATCH_DEBUG") {
         if (!(config.speculative_only || config.programmed_only)) {
-            std::cout << "WATCH_ONLY is only allowed when programming without a trace" << std::endl;
+            std::cout << "WATCH_ONLY and WATCH_DEBUG is only allowed when programming without a trace" << std::endl;
             return true;
         }
     } else if (config.programming_algorithm != "3PO") {
-        std::cout << "Invalid value for --programming-algorithm: must be 3PO" << std::endl;
+        std::cout << "Invalid value for --programming-algorithm: must be 3PO (or a special debug value)" << std::endl;
         return true;
     }
 

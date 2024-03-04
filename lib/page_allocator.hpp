@@ -21,10 +21,13 @@
 #ifndef OSPREY_LIB_PAGE_ALLOCATOR_HPP_
 #define OSPREY_LIB_PAGE_ALLOCATOR_HPP_
 
+#include <sys/uio.h>
+
 #include <cstdint>
 #include <cstdlib>
 
 #include "lib/page.hpp"
+#include "util/stats.hpp"
 
 namespace osprey::lib {
     constexpr const std::uintptr_t content_oblivious_memory_region_base = UINT64_C(0x0000620000000000);
@@ -36,6 +39,7 @@ namespace osprey::lib {
      *
      * @param num_pages The number of pages to allocate.
      * @return A pointer to the first allocated page, or nullptr on failure.
+     *
      */
     void* content_oblivious_page_allocate(std::size_t num_pages);
 
@@ -46,8 +50,27 @@ namespace osprey::lib {
      *
      * @param ptr The pointer of the first page whose contents to drop.
      * @param num_pages The number of pages whose contents to drop.
+     *
      */
     void content_oblivious_page_drop(void* ptr, std::size_t num_pages);
+
+    /**
+     * @brief An RAII type that pauses userspace handling of page faults
+     * in content-oblivious memory while in scope.
+     *
+     */
+    class ContentObliviousFaultWatcherPause {
+    public:
+        ContentObliviousFaultWatcherPause(const struct iovec* iov, std::size_t count);
+        ~ContentObliviousFaultWatcherPause();
+
+    private:
+        const struct iovec* pause_iov;
+        std::size_t pause_iov_count;
+
+        static util::DisjointLatencyStreamStats pause_stats;
+        static util::DisjointLatencyStreamStats unpause_stats;
+    };
 }
 
 #endif

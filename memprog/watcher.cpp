@@ -42,7 +42,7 @@ namespace osprey::memprog {
           continue_uffd_latencies(label + "Continue-UFFD", print_stats),
           zeropage_uffd_latencies(label + "ZeroPage-UFFD", print_stats),
           total_uffd_latencies(label + "Total UFFD", print_stats) {
-        this->fault_fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK | UFFD_USER_MODE_ONLY);
+        this->fault_fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK);
         if (this->fault_fd == -1) {
             throw std::system_error(errno, std::generic_category(), "syscall(SYS_userfaultfd)");
         }
@@ -71,8 +71,16 @@ namespace osprey::memprog {
         register_info.range.len = length;
         register_info.mode = UFFDIO_REGISTER_MODE_MISSING | UFFDIO_REGISTER_MODE_MINOR;
         if (ioctl(this->fault_fd, UFFDIO_REGISTER, &register_info) != 0) {
-            close(this->fault_fd);
             throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_REGISTER)");
+        }
+    }
+
+    void PageFaultWatcher::unwatch_virtual_address_range(void* address, std::size_t length) {
+        struct uffdio_range range_info;
+        range_info.start = reinterpret_cast<std::uintptr_t>(address);
+        range_info.len = length;
+        if (ioctl(this->fault_fd, UFFDIO_UNREGISTER, &range_info) != 0) {
+            throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_UNREGISTER)");
         }
     }
 

@@ -87,6 +87,32 @@ namespace osprey::lib {
             }
         }
 
+        void pause_watching_faults() {
+            this->pause_watching_faults(content_oblivious_memory_region_base,
+                                        this->next_page_to_allocate - content_oblivious_memory_region_base);
+        }
+
+        void pause_watching_faults(std::uintptr_t address, std::size_t length) {
+            try {
+                this->watcher->unwatch_virtual_address_range(reinterpret_cast<void*>(address), length);
+            } catch (std::system_error& se) {
+                osprey_fail(se.what());
+            }
+        }
+
+        void resume_watching_faults() {
+            this->resume_watching_faults(content_oblivious_memory_region_base,
+                                         this->next_page_to_allocate - content_oblivious_memory_region_base);
+        }
+
+        void resume_watching_faults(std::uintptr_t address, std::size_t length) {
+            try {
+                this->watcher->watch_virtual_address_range(reinterpret_cast<void*>(address), length);
+            } catch (std::system_error& se) {
+                osprey_fail(se.what());
+            }
+        }
+
     protected:
         void create_anonymous_mapping() {
             /*
@@ -174,6 +200,15 @@ namespace osprey::lib {
                     }
                     memprog::NoOpSinkHandler no_op_handler;
                     memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, no_op_handler);
+                    break;
+                }
+                case ProgrammingAlgorithm::WatchDebug: {
+                    if (close(memprog_fd) != 0) {
+                        osprey_fail_perror("close(memprog_fd)");
+                    }
+                    memprog::NoOpSinkHandler no_op_handler;
+                    memprog::DebugAccessHandler print_handler("Page Fault", no_op_handler);
+                    memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, print_handler);
                     break;
                 }
                 case ProgrammingAlgorithm::Parent:
@@ -378,5 +413,27 @@ namespace osprey::lib {
 
     void content_oblivious_page_drop(void* ptr, std::size_t num_pages) {
         page_allocator->drop_pages(ptr, num_pages);
+    }
+
+    util::DisjointLatencyStreamStats ContentObliviousFaultWatcherPause::pause_stats("UFFD Pause", true);
+    util::DisjointLatencyStreamStats ContentObliviousFaultWatcherPause::unpause_stats("UFFD Unpause", true);
+
+    ContentObliviousFaultWatcherPause::ContentObliviousFaultWatcherPause(const struct iovec* iov, std::size_t count)
+        : pause_iov(iov), pause_iov_count(count) {
+        ContentObliviousFaultWatcherPause::pause_stats.start_event();
+        for (std::size_t i = 0; i != this->pause_iov_count; i++) {
+            page_allocator->pause_watching_faults(reinterpret_cast<std::uintptr_t>(this->pause_iov[i].iov_base),
+                                                  this->pause_iov[i].iov_len);
+        }
+        ContentObliviousFaultWatcherPause::pause_stats.finish_event();
+    }
+
+    ContentObliviousFaultWatcherPause::~ContentObliviousFaultWatcherPause() {
+        ContentObliviousFaultWatcherPause::unpause_stats.start_event();
+        for (std::size_t i = 0; i != this->pause_iov_count; i++) {
+            page_allocator->resume_watching_faults(reinterpret_cast<std::uintptr_t>(this->pause_iov[i].iov_base),
+                                                   this->pause_iov[i].iov_len);
+        }
+        ContentObliviousFaultWatcherPause::unpause_stats.finish_event();
     }
 }

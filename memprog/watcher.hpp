@@ -38,6 +38,8 @@ namespace osprey::memprog {
 
         void watch_virtual_address_range(void* address, std::size_t length);
 
+        void unwatch_virtual_address_range(void* address, std::size_t length);
+
         bool handle_pending_faults(AccessHandler& next_handler, std::size_t batch_size = userfaultfd_batch_size);
 
         inline int get_userfaultfd_fd() const {

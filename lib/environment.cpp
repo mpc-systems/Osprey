@@ -67,6 +67,8 @@ namespace osprey::lib {
             return ProgrammingAlgorithm::Unset;
         } else if (std::strcmp(programming_algorithm_env_string, "WATCH_ONLY") == 0) {
             return ProgrammingAlgorithm::WatchOnly;
+        } else if (std::strcmp(programming_algorithm_env_string, "WATCH_DEBUG") == 0) {
+            return ProgrammingAlgorithm::WatchDebug;
         } else if (std::strcmp(programming_algorithm_env_string, "PARENT") == 0) {
             return ProgrammingAlgorithm::Parent;
         } else if (std::strcmp(programming_algorithm_env_string, "3PO") == 0) {

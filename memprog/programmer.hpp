@@ -21,6 +21,8 @@
 #ifndef OSPREY_MEMPROG_PROGRAMMER_HPP_
 #define OSPREY_MEMPROG_PROGRAMMER_HPP_
 
+#include <sys/uio.h>
+
 #include <cstdint>
 #include <cstdlib>
 
@@ -28,6 +30,7 @@
 #include "memprog/circbuffer.hpp"
 #include "memprog/handler.hpp"
 #include "memprog/watcher.hpp"
+#include "util/address.hpp"
 #include "util/stats.hpp"
 
 namespace osprey::memprog {
@@ -39,21 +42,23 @@ namespace osprey::memprog {
     protected:
         bool is_mapped(std::uintptr_t address);
         void unmap_page(std::uintptr_t page_address);
-        void prefetch_pages(std::uintptr_t page_address, std::size_t size = lib::page_size);
 
-        void prefetch_queue_page(std::uintptr_t page_address);
-        void prefetch_queue_flush();
+        void prefetch_pages(std::uintptr_t page_address, std::size_t num_pages);
+        void prefetch_pages(const struct iovec* iov, std::size_t count);
+        void prefault_pages(std::uintptr_t page_address, std::size_t size);
+        void prefault_pages(const struct iovec* iov, std::size_t count);
+
+        util::AddressVectorizer prefetch_vectorizer;
+        util::AddressVectorizer prefault_vectorizer;
 
     private:
         int target_fd;
         int pagemap_fd;
 
-        std::uintptr_t queued_prefetch_run_address;
-        std::size_t queued_prefetch_run_size;
-
         util::DisjointLatencyStreamStats is_mapped_latencies;
         util::DisjointLatencyStreamStats unmap_latencies;
         util::DisjointLatencyStreamStats prefetch_latencies;
+        util::DisjointLatencyStreamStats prefault_latencies;
     };
 
     class BufferedProgrammer : public MemoryProgrammer {

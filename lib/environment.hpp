@@ -48,8 +48,9 @@ namespace osprey::lib {
         Unrecognized = 0,
         Unset = 1,
         WatchOnly = 2,
-        Parent = 3,
-        Buffered3PO = 4,
+        WatchDebug = 3,
+        Parent = 4,
+        Buffered3PO = 5,
     };
 
     class Environment {
