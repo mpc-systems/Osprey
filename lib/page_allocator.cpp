@@ -29,6 +29,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <memory>
+#include <sstream>
 #include <system_error>
 #include <thread>
 
@@ -87,9 +88,12 @@ namespace osprey::lib {
             }
         }
 
+        std::uintptr_t get_total_bytes_allocated() const {
+            return this->next_page_to_allocate - content_oblivious_memory_region_base;
+        }
+
         void pause_watching_faults() {
-            this->pause_watching_faults(content_oblivious_memory_region_base,
-                                        this->next_page_to_allocate - content_oblivious_memory_region_base);
+            this->pause_watching_faults(content_oblivious_memory_region_base, this->get_total_bytes_allocated());
         }
 
         void pause_watching_faults(std::uintptr_t address, std::size_t length) {
@@ -101,8 +105,7 @@ namespace osprey::lib {
         }
 
         void resume_watching_faults() {
-            this->resume_watching_faults(content_oblivious_memory_region_base,
-                                         this->next_page_to_allocate - content_oblivious_memory_region_base);
+            this->resume_watching_faults(content_oblivious_memory_region_base, this->get_total_bytes_allocated());
         }
 
         void resume_watching_faults(std::uintptr_t address, std::size_t length) {
@@ -420,6 +423,42 @@ namespace osprey::lib {
 
     ContentObliviousFaultWatcherPause::ContentObliviousFaultWatcherPause(const struct iovec* iov, std::size_t count)
         : pause_iov(iov), pause_iov_count(count) {
+        this->pause_watching();
+    }
+
+    ContentObliviousFaultWatcherPause::ContentObliviousFaultWatcherPause(std::uintptr_t all_pages_except)
+        : pause_iov(&this->pause_iov_ranges[0]), pause_iov_count(2) {
+        std::size_t total_bytes_allocated = page_allocator->get_total_bytes_allocated();
+
+        if (page_offset(reinterpret_cast<void*>(all_pages_except)) != 0 ||
+            all_pages_except <= content_oblivious_memory_region_base ||
+            all_pages_except - content_oblivious_memory_region_base >= total_bytes_allocated) {
+            std::stringstream sstream;
+            sstream << std::hex << all_pages_except;
+            throw std::invalid_argument("Invalid page: 0x" + sstream.str());
+        }
+
+        this->pause_iov_ranges[0].iov_base = reinterpret_cast<void*>(content_oblivious_memory_region_base);
+        this->pause_iov_ranges[0].iov_len = all_pages_except - content_oblivious_memory_region_base;
+        this->pause_iov_ranges[1].iov_base = reinterpret_cast<void*>(all_pages_except + page_size);
+        this->pause_iov_ranges[1].iov_len =
+            total_bytes_allocated - (all_pages_except + page_size - content_oblivious_memory_region_base);
+
+        if (this->pause_iov_ranges[0].iov_len == 0 || this->pause_iov_ranges[1].iov_len == 0) {
+            this->pause_iov_count = 1;
+            if (this->pause_iov_ranges[0].iov_len == 0) {
+                this->pause_iov = &this->pause_iov_ranges[1];
+            }
+        }
+
+        this->pause_watching();
+    }
+
+    ContentObliviousFaultWatcherPause::~ContentObliviousFaultWatcherPause() {
+        this->unpause_watching();
+    }
+
+    void ContentObliviousFaultWatcherPause::pause_watching() {
         ContentObliviousFaultWatcherPause::pause_stats.start_event();
         for (std::size_t i = 0; i != this->pause_iov_count; i++) {
             page_allocator->pause_watching_faults(reinterpret_cast<std::uintptr_t>(this->pause_iov[i].iov_base),
@@ -428,7 +467,7 @@ namespace osprey::lib {
         ContentObliviousFaultWatcherPause::pause_stats.finish_event();
     }
 
-    ContentObliviousFaultWatcherPause::~ContentObliviousFaultWatcherPause() {
+    void ContentObliviousFaultWatcherPause::unpause_watching() {
         ContentObliviousFaultWatcherPause::unpause_stats.start_event();
         for (std::size_t i = 0; i != this->pause_iov_count; i++) {
             page_allocator->resume_watching_faults(reinterpret_cast<std::uintptr_t>(this->pause_iov[i].iov_base),

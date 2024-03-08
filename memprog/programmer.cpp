@@ -171,8 +171,6 @@ namespace osprey::memprog {
     void MemoryProgrammer::prefault_pages(const struct iovec* iov, std::size_t count) {
         this->prefault_latencies.start_event();
 
-        lib::ContentObliviousFaultWatcherPause pause(iov, count);
-
         if (count != 0) {
             if (this->target_fd == -1) {
                 for (std::size_t i = 0; i != count; i++) {
@@ -307,12 +305,18 @@ namespace osprey::memprog {
         }
     }
 
-    void Buffered3POProgrammer::handle_access(std::uintptr_t page_access) {
+    void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
         if (this->key_page_seq == SIZE_MAX || page_access == this->key_page_address) {
             /* Buffer should start right after the current key page. */
             assert(this->key_page_seq + 1 == this->buffer_start_seq);
 
             std::unordered_set<std::uintptr_t> prefaulted;
+
+            /*
+             * Consider the current key page prefaulted; it will be faulted in when
+             * resolving userfaultfd.
+             */
+            prefaulted.insert(this->key_page_address);
 
             if constexpr (debug) {
                 if (this->key_page_seq == SIZE_MAX) {
@@ -354,16 +358,12 @@ namespace osprey::memprog {
             for (std::size_t prefault_seq = this->key_page_seq + 1; prefault_seq != this->next_prefetch_seq;
                  prefault_seq++) {
                 std::size_t prefault_idx = prefault_seq - this->buffer_start_seq;
+                std::uintptr_t prefault_address = this->buffer[prefault_idx];
 
-                /*
-                 * Don't prefault the current key page. That would unblock the
-                 * target thread/process, currently blocked on userfaultfd.
-                 */
-                if (this->buffer[prefault_idx] != this->key_page_address) {
+                if (!prefaulted.contains(prefault_address)) {
                     /* Prefault the page. */
-                    this->prefault_vectorizer.add_range(reinterpret_cast<void*>(this->buffer[prefault_idx]),
-                                                        lib::page_size);
-                    prefaulted.insert(this->buffer[prefault_idx]);
+                    this->prefault_vectorizer.add_range(reinterpret_cast<void*>(prefault_address), lib::page_size);
+                    prefaulted.insert(prefault_address);
                 }
             }
 
@@ -414,7 +414,10 @@ namespace osprey::memprog {
             }
             {
                 auto [iov, size] = this->prefault_vectorizer.get_vector();
-                this->prefault_pages(iov, size);
+                {
+                    lib::ContentObliviousFaultWatcherPause pause(page_access);
+                    this->prefault_pages(iov, size);
+                }
                 this->prefault_vectorizer.clear();
             }
         }
