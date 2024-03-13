@@ -431,7 +431,7 @@ namespace osprey::lib {
         std::size_t total_bytes_allocated = page_allocator->get_total_bytes_allocated();
 
         if (page_offset(reinterpret_cast<void*>(all_pages_except)) != 0 ||
-            all_pages_except <= content_oblivious_memory_region_base ||
+            all_pages_except < content_oblivious_memory_region_base ||
             all_pages_except - content_oblivious_memory_region_base >= total_bytes_allocated) {
             std::stringstream sstream;
             sstream << std::hex << all_pages_except;
