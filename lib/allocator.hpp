@@ -21,11 +21,38 @@
 #ifndef OSPREY_LIB_ALLOCATOR_HPP_
 #define OSPREY_LIB_ALLOCATOR_HPP_
 
+#include <boost/dynamic_bitset.hpp>
 #include <cstdint>
 #include <cstdlib>
+#include <map>
+#include <unordered_map>
+
+#include "lib/priority_queue.hpp"
 
 namespace osprey::lib {
-    static constexpr bool const slab_allocator_debug = true;
+    using ObjectSize = std::size_t;
+    using FreeSlotCount = std::uint64_t;
+    using SlabPageAddress = std::uintptr_t;
+    using PagePointer = void*;
+
+    static constexpr bool const slab_allocator_debug = false;
+    constexpr const std::uint64_t min_objects_per_slab = UINT64_C(8);
+
+    struct Slab {
+        SlabPageAddress pages;
+        boost::dynamic_bitset<> available_slots;
+        ObjectSize object_size;
+        std::uint64_t num_pages;
+
+        Slab(SlabPageAddress pages, FreeSlotCount free_slot_count, ObjectSize object_size, std::uint64_t num_pages)
+            : pages(pages), available_slots(free_slot_count), object_size(object_size), num_pages(num_pages) {
+            available_slots.flip();
+        }
+    };
+
+    struct FreeSlabsStore {
+        PriorityQueue<FreeSlotCount, SlabPageAddress> available_slabs;
+    };
 
     struct AllocatorStats {
         std::uint64_t num_slab_stores;
@@ -34,16 +61,32 @@ namespace osprey::lib {
         std::uint64_t slab_metadata_size;
         std::uint64_t num_slab_pages_allocated;
         std::uint64_t num_slab_bytes_allocated;
-        std::uint64_t total_pages_allocated;
-        std::uint64_t total_bytes_allocated;
         std::uint64_t actual_bytes_needed;
 
         std::uint64_t total_bytes_used() {
-            return slab_store_metadata_size + slab_metadata_size + total_bytes_allocated;
+            return slab_store_metadata_size + slab_metadata_size + num_slab_bytes_allocated;
         };
         double memory_efficiency() {
             return static_cast<double>(this->total_bytes_used()) / actual_bytes_needed;
         };
+    };
+
+    class SlabAllocator {
+    public:
+        void* allocate_object(ObjectSize object_size);
+        void free_object(void* ptr);
+        ObjectSize get_object_size(void* ptr);
+
+        /* Statistics */
+        void get_allocator_statistics(AllocatorStats& stats);
+
+    private:
+        std::unordered_map<ObjectSize, FreeSlabsStore> slabs_store;
+        std::map<SlabPageAddress, Slab*> slab_lookup;
+
+        /* Statistics */
+        std::uint64_t actual_bytes_needed;
+        std::uint64_t num_slab_pages_allocated;
     };
 
     /**
