@@ -351,19 +351,39 @@ namespace osprey::memprog {
             /* At this point, batch_size + lookahead pages are buffered. */
 
             /*
-             * Prefault pages that will be accessed before we hit the next key page, excluding
-             * ones that we just prefetched. Note that, if lookahead < batch_size, then not all
-             * pages are prefetched.
+             * Prefault pages starting after our current key page, and ending at the earlier of
+             * the following two points: (1) the place where we start looking for the next key page,
+             * and (2) the place where we just prefetched above. Due to the second condition above,
+             * if lookahead < batch_size, then not all pages are prefaulted!
+             *
+             * At some point, revisiting the second option may make sense. Just because we prefetched
+             * a page, doesn't mean that prefaulting will block on I/O. The page may already be
+             * present, or may not require I/O to prefault. Think about the very first batch; with
+             * the above logic we won't prefault anything, even though these are zero-initialization
+             * prefaults that would only help.
+             *
+             * If we enforce, as a policy, that lookahead >= batch_size, then we can remove the
+             * second check. It will allow prefaulting on the very first batch, and have no other
+             * effects --- a strict win. The only question is what to do when lookahead < batch_size.
              */
-            for (std::size_t prefault_seq = this->key_page_seq + 1; prefault_seq != this->next_prefetch_seq;
-                 prefault_seq++) {
-                std::size_t prefault_idx = prefault_seq - this->buffer_start_seq;
-                std::uintptr_t prefault_address = this->buffer[prefault_idx];
+            {
+                std::size_t prefault_end_seq =
+                    std::min(this->buffer_start_seq + this->batch_size, this->next_prefetch_seq);
+                if constexpr (debug) {
+                    std::cout << "Prefaulting: " << this->buffer_start_seq << " (incl.) to " << prefault_end_seq
+                              << " (excl.)" << std::endl;
+                }
+                /* Note that this->buffer_start_seq == this->key_page_seq + 1. */
+                for (std::size_t prefault_seq = this->buffer_start_seq; prefault_seq != prefault_end_seq;
+                     prefault_seq++) {
+                    std::size_t prefault_idx = prefault_seq - this->buffer_start_seq;
+                    std::uintptr_t prefault_address = this->buffer[prefault_idx];
 
-                if (!prefaulted.contains(prefault_address)) {
-                    /* Prefault the page. */
-                    this->prefault_vectorizer.add_range(reinterpret_cast<void*>(prefault_address), lib::page_size);
-                    prefaulted.insert(prefault_address);
+                    if (!prefaulted.contains(prefault_address)) {
+                        /* Prefault the page. */
+                        this->prefault_vectorizer.add_range(reinterpret_cast<void*>(prefault_address), lib::page_size);
+                        prefaulted.insert(prefault_address);
+                    }
                 }
             }
 
