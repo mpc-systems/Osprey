@@ -79,45 +79,45 @@ namespace osprey::lib {
         SlabPageAddress ptr_addr = reinterpret_cast<std::uintptr_t>(ptr);
 
         ObjectSize object_size;
-        assert(!this->slab_lookup.empty());
         auto slab_lookup_it = this->slab_lookup.upper_bound(ptr_addr);
-        assert(slab_lookup_it != this->slab_lookup.begin());
-        slab_lookup_it--;
-        if (slab_lookup_it != this->slab_lookup.end()) {
-            Slab* slab = slab_lookup_it->second;
-            object_size = slab->object_size;
-            if (ptr_addr < slab->pages || ptr_addr > (slab->pages + (page_size * slab->num_pages))) {
-                osprey::lib::osprey_fail("Address does not correspond to an allocation");
-            }
-            FreeSlabsStore& slab_store = this->slabs_store[object_size];
-            if (slab->available_slots.none()) {
-                slab_store.available_slabs.insert(1, slab->pages);
-            } else {
-                FreeSlotCount free_slot_count = slab_store.available_slabs.get_key(slab->pages);
-                slab_store.available_slabs.increase_key(free_slot_count + 1, slab->pages);
-            }
-            slab->available_slots.flip((ptr_addr - slab->pages) / object_size);
-            this->actual_bytes_needed -= object_size;
-        } else {
+        if (slab_lookup_it == this->slab_lookup.begin()) {
             osprey::lib::osprey_fail("Address does not correspond to an allocation");
         }
+        assert(!this->slab_lookup.empty());
+        slab_lookup_it--;
+        assert(slab_lookup_it != this->slab_lookup.end());
+
+        Slab* slab = slab_lookup_it->second;
+        object_size = slab->object_size;
+        if (ptr_addr < slab->pages || ptr_addr > (slab->pages + (page_size * slab->num_pages))) {
+            osprey::lib::osprey_fail("Address does not correspond to an allocation");
+        }
+        FreeSlabsStore& slab_store = this->slabs_store[object_size];
+        if (slab->available_slots.none()) {
+            slab_store.available_slabs.insert(1, slab->pages);
+        } else {
+            FreeSlotCount free_slot_count = slab_store.available_slabs.get_key(slab->pages);
+            slab_store.available_slabs.increase_key(free_slot_count + 1, slab->pages);
+        }
+        slab->available_slots.flip((ptr_addr - slab->pages) / object_size);
+        this->actual_bytes_needed -= object_size;
     }
 
     ObjectSize SlabAllocator::get_object_size(void* ptr) {
         SlabPageAddress ptr_addr = reinterpret_cast<std::uintptr_t>(ptr);
 
         ObjectSize object_size;
-        assert(!this->slab_lookup.empty());
         auto slab_lookup_it = this->slab_lookup.upper_bound(ptr_addr);
-        assert(slab_lookup_it != this->slab_lookup.begin());
-        slab_lookup_it--;
-        if (slab_lookup_it != this->slab_lookup.end()) {
-            Slab* slab = slab_lookup_it->second;
-            if (!(ptr_addr < slab->pages || ptr_addr > (slab->pages + (page_size * slab->num_pages)))) {
-                return slab->object_size;
-            }
+        if (slab_lookup_it == this->slab_lookup.begin()) {
+            return 0;
         }
-        return 0;
+        assert(!this->slab_lookup.empty());
+        slab_lookup_it--;
+        assert(slab_lookup_it != this->slab_lookup.end());
+        Slab* slab = slab_lookup_it->second;
+        if (!(ptr_addr < slab->pages || ptr_addr > (slab->pages + (page_size * slab->num_pages)))) {
+            return slab->object_size;
+        }
     }
 
     void SlabAllocator::get_allocator_statistics(AllocatorStats& stats) {
