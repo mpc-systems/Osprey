@@ -49,7 +49,7 @@ static constexpr const bool debug = false;
 namespace osprey::memprog {
     MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
         : is_mapped_latencies("is_mapped", print_stats), unmap_latencies("unmap", print_stats),
-          prefetch_latencies("prefetch", print_stats), prefault_latencies("prefault", print_stats) {
+          prefetch_latencies("prefetch", print_stats), prefault_latencies("prefault", print_stats), waiting_latencies("waiting", print_stats) {
         if (target_pid <= 0) {
             this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
             if (this->pagemap_fd == -1) {
@@ -426,6 +426,7 @@ namespace osprey::memprog {
             /* TODO: minimize sequence numbers to avoid overflow. */
 
         all_done:
+			this->waiting_latencies.start_event();
             /* Actually prefetch and prefault. */
             {
                 auto [iov, size] = this->prefetch_vectorizer.get_vector();
@@ -440,6 +441,7 @@ namespace osprey::memprog {
                 }
                 this->prefault_vectorizer.clear();
             }
+			this->waiting_latencies.finish_event();
         }
     }
 

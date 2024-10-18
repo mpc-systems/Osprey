@@ -51,6 +51,8 @@ namespace osprey::memprog {
         util::AddressVectorizer prefetch_vectorizer;
         util::AddressVectorizer prefault_vectorizer;
 
+        util::DisjointLatencyStreamStats waiting_latencies;
+
     private:
         int target_fd;
         int pagemap_fd;
