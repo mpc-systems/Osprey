@@ -111,20 +111,20 @@ namespace osprey::memprog {
         return (pagemap_entry >> 63) != 0;
     }
 
-    void MemoryProgrammer::unmap_page(std::uintptr_t page_address) {
+    void MemoryProgrammer::unmap_page(std::uintptr_t page_address, std::size_t page_size) {
         this->unmap_latencies.start_event();
 
         if (this->target_fd == -1) {
-            if (madvise(reinterpret_cast<void*>(page_address), lib::page_size, MADV_PAGEOUT) != 0) {
+            if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_PAGEOUT) != 0) {
                 throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
             }
         } else {
             struct iovec iov;
             iov.iov_base = reinterpret_cast<void*>(page_address);
-            iov.iov_len = lib::page_size;
+            iov.iov_len = page_size;
 
             if (syscall(SYS_process_madvise, this->target_fd, &iov, static_cast<std::size_t>(1), MADV_PAGEOUT, 0) !=
-                lib::page_size) {
+                iov.iov_len) {
                 throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise, MADV_PAGEOUT)");
             }
         }
@@ -196,16 +196,32 @@ namespace osprey::memprog {
     }
 
     void merge_pages(const std::set<std::uintptr_t>& pages, std::vector<struct iovec>& iovecs) {
-        for (std::uintptr_t page_address : pages) {
-            iovecs.push_back({reinterpret_cast<void*>(page_address), lib::page_size});
+        assert(iovecs.empty());
+        if (pages.empty()) {
+            return;
+        }
+
+        std::set<std::uintptr_t>::const_iterator pages_it = pages.begin();
+        iovecs.push_back({reinterpret_cast<void*>(*(pages_it)), lib::page_size});
+        ++pages_it;
+
+        for (; pages_it != pages.end(); ++pages_it) {
+            struct iovec& iov = iovecs.back();
+            if (reinterpret_cast<std::uintptr_t>(iov.iov_base) + iov.iov_len == *pages_it) {
+                iov.iov_len += lib::page_size;
+            } else {
+                iovecs.push_back({reinterpret_cast<void*>(*pages_it), lib::page_size});
+            }
         }
     }
 
     void MemoryProgrammer::async_swapout_pages() {
         while (!this->swapout_stop) {
             if (this->swapout_ready) {
-                for (std::uintptr_t page_address : this->swapout_pages) {
-                    this->unmap_page(page_address);
+                std::vector<struct iovec> iovecs;
+                merge_pages(this->swapout_pages, iovecs);
+                for (struct iovec& iov : iovecs) {
+                    this->unmap_page(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
                 }
                 this->swapout_ready = false;
             }
