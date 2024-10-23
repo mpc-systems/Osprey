@@ -49,7 +49,9 @@ static constexpr const bool debug = false;
 namespace osprey::memprog {
     MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
         : is_mapped_latencies("is_mapped", print_stats), unmap_latencies("unmap", print_stats),
-          prefetch_latencies("prefetch", print_stats), prefault_latencies("prefault", print_stats), waiting_latencies("waiting", print_stats) {
+          prefetch_latencies("prefetch", print_stats), prefault_latencies("prefault", print_stats),
+          waiting_latencies("waiting", print_stats), swapout_ready(false), swapout_stop(false), swapout_pages(),
+          swapout_pages_pending() {
         if (target_pid <= 0) {
             this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
             if (this->pagemap_fd == -1) {
@@ -193,6 +195,23 @@ namespace osprey::memprog {
         this->prefault_latencies.finish_event();
     }
 
+    void merge_pages(const std::set<std::uintptr_t>& pages, std::vector<struct iovec>& iovecs) {
+        for (std::uintptr_t page_address : pages) {
+            iovecs.push_back({reinterpret_cast<void*>(page_address), lib::page_size});
+        }
+    }
+
+    void MemoryProgrammer::async_swapout_pages() {
+        while (!this->swapout_stop) {
+            if (this->swapout_ready) {
+                for (std::uintptr_t page_address : this->swapout_pages) {
+                    this->unmap_page(page_address);
+                }
+                this->swapout_ready = false;
+            }
+        }
+    }
+
     BufferedProgrammer::BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity,
                                            bool print_stats)
         : MemoryProgrammer(target_pid, print_stats), trace_fd(input_trace_fd), buffer(buffer_capacity), extra_bytes(0),
@@ -293,7 +312,8 @@ namespace osprey::memprog {
                                                  std::size_t prefetch_batch_size, bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), buffer_start_seq(0), next_prefetch_seq(0),
-          key_page_seq(SIZE_MAX), key_page_address(UINTPTR_MAX), programming_complete(false) {
+          key_page_seq(SIZE_MAX), key_page_address(UINTPTR_MAX), programming_complete(false),
+          swapout_thread(&MemoryProgrammer::async_swapout_pages, this) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -303,6 +323,8 @@ namespace osprey::memprog {
         } else {
             std::cout << "lost synchronization at sequence number " << this->key_page_seq << std::endl;
         }
+        this->swapout_stop = true;
+        this->swapout_thread.join();
     }
 
     void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
@@ -310,13 +332,15 @@ namespace osprey::memprog {
             /* Buffer should start right after the current key page. */
             assert(this->key_page_seq + 1 == this->buffer_start_seq);
 
-            std::unordered_set<std::uintptr_t> prefaulted;
+            std::set<std::uintptr_t> prefaulted;
 
             /*
              * Consider the current key page prefaulted; it will be faulted in when
              * resolving userfaultfd.
              */
-            prefaulted.insert(this->key_page_address);
+            if (this->key_page_address != UINTPTR_MAX) {
+                prefaulted.insert(this->key_page_address);
+            }
 
             if constexpr (debug) {
                 if (this->key_page_seq == SIZE_MAX) {
@@ -426,7 +450,6 @@ namespace osprey::memprog {
             /* TODO: minimize sequence numbers to avoid overflow. */
 
         all_done:
-			this->waiting_latencies.start_event();
             /* Actually prefetch and prefault. */
             {
                 auto [iov, size] = this->prefetch_vectorizer.get_vector();
@@ -441,7 +464,13 @@ namespace osprey::memprog {
                 }
                 this->prefault_vectorizer.clear();
             }
-			this->waiting_latencies.finish_event();
+            this->waiting_latencies.start_event();
+            while (this->swapout_ready) {
+            }
+            this->waiting_latencies.finish_event();
+            std::swap(this->swapout_pages, this->swapout_pages_pending);
+            std::swap(this->swapout_pages_pending, prefaulted);
+            this->swapout_ready = true;
         }
     }
 
