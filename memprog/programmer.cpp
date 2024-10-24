@@ -215,8 +215,32 @@ namespace osprey::memprog {
         }
     }
 
+    std::size_t get_rss_kb() {
+        std::ifstream stat_stream("/proc/self/stat", std::ios_base::in);
+
+        // dummy vars for leading entries in stat that we don't care about
+        std::string pid, comm, state, ppid, pgrp, session, tty_nr;
+        std::string tpgid, flags, minflt, cminflt, majflt, cmajflt;
+        std::string utime, stime, cutime, cstime, priority, nice;
+        std::string zero, itrealvalue, starttime, vsize;
+
+        std::size_t rss;
+
+        stat_stream >> pid >> comm >> state >> ppid >> pgrp >> session >> tty_nr >> tpgid >> flags >> minflt >>
+            cminflt >> majflt >> cmajflt >> utime >> stime >> cutime >> cstime >> priority >> nice >> zero >>
+            itrealvalue >> starttime >> vsize >> rss; // don't care about the rest
+
+        stat_stream.close();
+
+        return rss * (sysconf(_SC_PAGE_SIZE) / 1024);
+    }
+
     void MemoryProgrammer::async_swapout_pages() {
         while (!this->swapout_stop) {
+            if (get_rss_kb() < 2097152 - 131072) {
+                this->swapout_ready = false;
+                continue;
+            }
             if (this->swapout_ready) {
                 std::vector<struct iovec> iovecs;
                 merge_pages(this->swapout_pages, iovecs);
