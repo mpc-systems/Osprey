@@ -49,7 +49,7 @@ namespace osprey::memprog {
 
     protected:
         bool is_mapped(std::uintptr_t address);
-        void unmap_page(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        void clean_page(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
         void prefetch_pages(std::uintptr_t page_address, std::size_t num_pages);
         void prefetch_pages(const struct iovec* iov, std::size_t count);
@@ -74,7 +74,8 @@ namespace osprey::memprog {
         int pagemap_fd;
 
         util::DisjointLatencyStreamStats is_mapped_latencies;
-        util::DisjointLatencyStreamStats unmap_latencies;
+        util::DisjointLatencyStreamStats clean_latencies;
+        util::DisjointLatencyStreamStats reclaim_latencies;
         util::DisjointLatencyStreamStats prefetch_latencies;
         util::DisjointLatencyStreamStats prefault_latencies;
     };
