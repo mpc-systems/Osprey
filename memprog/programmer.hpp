@@ -55,6 +55,7 @@ namespace osprey::memprog {
         void prefetch_pages(const struct iovec* iov, std::size_t count);
         void prefault_pages(std::uintptr_t page_address, std::size_t size);
         void prefault_pages(const struct iovec* iov, std::size_t count);
+        void reclaim_pages(std::uintptr_t page_address, std::size_t page_size);
 
         util::AddressVectorizer prefetch_vectorizer;
         util::AddressVectorizer prefault_vectorizer;

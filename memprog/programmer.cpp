@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -195,6 +196,14 @@ namespace osprey::memprog {
         this->prefault_latencies.finish_event();
     }
 
+    void MemoryProgrammer::reclaim_pages(std::uintptr_t page_address, std::size_t page_size) {
+        if (madvise(reinterpret_cast<void*>(page_address), page_size, 24) != 0) {
+            std::cerr << "Error in madvise(MADV_RECLAIM) for address 0x" << std::hex << page_address << std::dec << ": "
+                      << std::strerror(errno) << std::endl;
+            // throw std::system_error(errno, std::generic_category(), "madvise(MADV_RECLAIM)");
+        }
+    }
+
     void merge_pages(const std::set<std::uintptr_t>& pages, std::vector<struct iovec>& iovecs) {
         assert(iovecs.empty());
         if (pages.empty()) {
@@ -246,6 +255,7 @@ namespace osprey::memprog {
                 merge_pages(this->swapout_pages, iovecs);
                 for (struct iovec& iov : iovecs) {
                     this->unmap_page(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+                    this->reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
                 }
                 this->swapout_ready = false;
             }
