@@ -21,7 +21,9 @@
 #include "lib/page_allocator.hpp"
 
 #include <fcntl.h>
+#include <linux/userfaultfd.h>
 #include <sys/eventfd.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -86,6 +88,10 @@ namespace osprey::lib {
             if (madvise(ptr, num_pages * page_size, MADV_DONTNEED) == -1) {
                 osprey_fail_perror("madvise(MADV_DONTNEED)");
             }
+        }
+
+        int get_fault_fd() {
+            return this->watcher->get_userfaultfd_fd();
         }
 
         std::uintptr_t get_total_bytes_allocated() const {
@@ -460,18 +466,24 @@ namespace osprey::lib {
 
     void ContentObliviousFaultWatcherPause::pause_watching() {
         ContentObliviousFaultWatcherPause::pause_stats.start_event();
-        for (std::size_t i = 0; i != this->pause_iov_count; i++) {
-            page_allocator->pause_watching_faults(reinterpret_cast<std::uintptr_t>(this->pause_iov[i].iov_base),
-                                                  this->pause_iov[i].iov_len);
+        // for (std::size_t i = 0; i != this->pause_iov_count; i++) {
+        //     page_allocator->pause_watching_faults(reinterpret_cast<std::uintptr_t>(this->pause_iov[i].iov_base),
+        //                                           this->pause_iov[i].iov_len);
+        // }
+        if (ioctl(page_allocator->get_fault_fd(), UFFDIO_PAUSE, nullptr) != 0) {
+            throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_PAUSE)");
         }
         ContentObliviousFaultWatcherPause::pause_stats.finish_event();
     }
 
     void ContentObliviousFaultWatcherPause::unpause_watching() {
         ContentObliviousFaultWatcherPause::unpause_stats.start_event();
-        for (std::size_t i = 0; i != this->pause_iov_count; i++) {
-            page_allocator->resume_watching_faults(reinterpret_cast<std::uintptr_t>(this->pause_iov[i].iov_base),
-                                                   this->pause_iov[i].iov_len);
+        // for (std::size_t i = 0; i != this->pause_iov_count; i++) {
+        //     page_allocator->resume_watching_faults(reinterpret_cast<std::uintptr_t>(this->pause_iov[i].iov_base),
+        //                                            this->pause_iov[i].iov_len);
+        // }
+        if (ioctl(page_allocator->get_fault_fd(), UFFDIO_UNPAUSE, nullptr) != 0) {
+            throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_UNPAUSE)");
         }
         ContentObliviousFaultWatcherPause::unpause_stats.finish_event();
     }
