@@ -50,7 +50,7 @@ static constexpr const bool debug = false;
 namespace osprey::memprog {
     MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
         : is_mapped_latencies("is_mapped", print_stats), clean_latencies("clean", print_stats),
-          reclaim_latencies("reclaim", print_stats) prefetch_latencies("prefetch", print_stats),
+          reclaim_latencies("reclaim", print_stats), prefetch_latencies("prefetch", print_stats),
           prefault_latencies("prefault", print_stats), waiting_latencies("waiting", print_stats), swapout_ready(false),
           swapout_stop(false), swapout_pages(), swapout_pages_pending() {
         if (target_pid <= 0) {
@@ -486,9 +486,11 @@ namespace osprey::memprog {
                 page_address = *this->buffer.start_read_unchecked();
                 this->buffer.finish_read();
                 this->buffer_start_seq++;
-            } while (prefaulted.contains(page_address) || this->is_mapped(page_address));
+            } while (prefaulted.contains(page_address));
             this->key_page_seq = this->buffer_start_seq - 1;
             this->key_page_address = page_address;
+
+            this->clean_page(page_address, lib::page_size);
 
             /* Prefetch the key page, but don't prefault it. */
             this->prefetch_vectorizer.add_range(reinterpret_cast<void*>(page_address), lib::page_size);
