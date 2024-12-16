@@ -113,94 +113,32 @@ namespace osprey::memprog {
 
     void MemoryProgrammer::clean_pages(std::uintptr_t page_address, std::size_t page_size) {
         this->clean_latencies.start_event();
-
-        if (this->target_fd == -1) {
-            if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_PAGEOUT) != 0) {
-                throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
-            }
-        } else {
-            struct iovec iov;
-            iov.iov_base = reinterpret_cast<void*>(page_address);
-            iov.iov_len = page_size;
-
-            if (syscall(SYS_process_madvise, this->target_fd, &iov, static_cast<std::size_t>(1), MADV_PAGEOUT, 0) !=
-                iov.iov_len) {
-                throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise, MADV_PAGEOUT)");
-            }
+        if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_PAGEOUT) != 0) {
+            throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
         }
-
         this->clean_latencies.finish_event();
     }
 
-    void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t num_pages) {
-        struct iovec iov;
-        iov.iov_base = reinterpret_cast<void*>(page_address);
-        iov.iov_len = num_pages << lib::page_shift;
-
-        this->prefetch_pages(&iov, 1);
-    }
-
-    void MemoryProgrammer::prefetch_pages(const struct iovec* iov, std::size_t count) {
+    void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t page_size) {
         this->prefetch_latencies.start_event();
-
-        if (this->target_fd == -1) {
-            for (std::size_t i = 0; i != count; i++) {
-                if (madvise(iov[i].iov_base, iov[i].iov_len, MADV_WILLNEED) != 0) {
-                    throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
-                }
-            }
-        } else {
-            std::size_t total_bytes = 0;
-            for (std::size_t i = 0; i != count; i++) {
-                total_bytes += iov[i].iov_len;
-            }
-            if (syscall(SYS_process_madvise, this->target_fd, iov, count, MADV_WILLNEED, 0) != total_bytes) {
-                throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise, MADV_WILLNEED)");
-            }
+        if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_WILLNEED) != 0) {
+            throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
         }
-
         this->prefetch_latencies.finish_event();
     }
 
-    void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t num_pages) {
-        struct iovec iov;
-        iov.iov_base = reinterpret_cast<void*>(page_address);
-        iov.iov_len = num_pages << lib::page_shift;
-
-        this->prefault_pages(&iov, 1);
-    }
-
-    void MemoryProgrammer::prefault_pages(const struct iovec* iov, std::size_t count) {
+    void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t page_size) {
         this->prefault_latencies.start_event();
-
-        if (count != 0) {
-            if (this->target_fd == -1) {
-                for (std::size_t i = 0; i != count; i++) {
-                    if (madvise(iov[i].iov_base, iov[i].iov_len, MADV_POPULATE_WRITE) != 0) {
-                        throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE_WRITE)");
-                    }
-                }
-            } else {
-                std::size_t total_bytes = 0;
-                for (std::size_t i = 0; i != count; i++) {
-                    total_bytes += iov[i].iov_len;
-                }
-                if (syscall(SYS_process_madvise, this->target_fd, iov, count, MADV_POPULATE_WRITE, 0) != total_bytes) {
-                    throw std::system_error(errno, std::generic_category(),
-                                            "syscall(SYS_process_madvise, MADV_POPULATE_WRITE)");
-                }
-            }
+        if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_POPULATE_WRITE) != 0) {
+            throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE_WRITE)");
         }
-
         this->prefault_latencies.finish_event();
     }
 
     void MemoryProgrammer::reclaim_pages(std::uintptr_t page_address, std::size_t page_size) {
         this->reclaim_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, 24) != 0) {
-            std::cerr << "Error in madvise(MADV_RECLAIM) for address 0x" << std::hex << page_address << std::dec << ": "
-                      << std::strerror(errno) << std::endl;
-            // throw std::system_error(errno, std::generic_category(), "madvise(MADV_RECLAIM)");
+            throw std::system_error(errno, std::generic_category(), "madvise(MADV_RECLAIM)");
         }
         this->reclaim_latencies.finish_event();
     }
@@ -255,7 +193,7 @@ namespace osprey::memprog {
             this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
             this->reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
-		return;
+        return;
     }
 
     BufferedProgrammer::BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity,
@@ -498,20 +436,24 @@ namespace osprey::memprog {
             /* Actually prefetch and prefault. */
             {
                 auto [iov, size] = this->prefetch_vectorizer.get_vector();
-                this->prefetch_pages(iov, size);
+                for (std::size_t i = 0; i < size; i++) {
+                    this->prefetch_pages(reinterpret_cast<std::uintptr_t>(iov[i].iov_base), iov[i].iov_len);
+                }
                 this->prefetch_vectorizer.clear();
             }
             {
                 auto [iov, size] = this->prefault_vectorizer.get_vector();
                 {
                     lib::ContentObliviousFaultWatcherPause pause(page_access);
-                    this->prefault_pages(iov, size);
+                    for (std::size_t i = 0; i < size; i++) {
+                        this->prefault_pages(reinterpret_cast<std::uintptr_t>(iov[i].iov_base), iov[i].iov_len);
+                    }
                 }
                 this->prefault_vectorizer.clear();
             }
             std::swap(this->swapout_pages, this->swapout_pages_pending);
             std::swap(this->swapout_pages_pending, prefaulted);
-			this->async_swapout_pages();
+            this->async_swapout_pages();
         }
     }
 

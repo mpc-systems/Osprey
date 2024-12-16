@@ -49,13 +49,11 @@ namespace osprey::memprog {
 
     protected:
         bool is_mapped(std::uintptr_t address);
-        void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
-        void prefetch_pages(std::uintptr_t page_address, std::size_t num_pages);
-        void prefetch_pages(const struct iovec* iov, std::size_t count);
-        void prefault_pages(std::uintptr_t page_address, std::size_t size);
-        void prefault_pages(const struct iovec* iov, std::size_t count);
-        void reclaim_pages(std::uintptr_t page_address, std::size_t page_size);
+        void prefetch_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        void prefault_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        void reclaim_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
         util::AddressVectorizer prefetch_vectorizer;
         util::AddressVectorizer prefault_vectorizer;
