@@ -125,6 +125,8 @@ namespace osprey::memprog {
 
         /* If true, done processing the entire trace. */
         bool programming_complete;
+
+        void update_operating_pages();
     };
 }
 
