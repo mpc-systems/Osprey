@@ -111,7 +111,7 @@ namespace osprey::memprog {
         return (pagemap_entry >> 63) != 0;
     }
 
-    void MemoryProgrammer::clean_page(std::uintptr_t page_address, std::size_t page_size) {
+    void MemoryProgrammer::clean_pages(std::uintptr_t page_address, std::size_t page_size) {
         this->clean_latencies.start_event();
 
         if (this->target_fd == -1) {
@@ -252,7 +252,7 @@ namespace osprey::memprog {
         std::vector<struct iovec> iovecs;
         merge_pages(this->swapout_pages, iovecs);
         for (struct iovec& iov : iovecs) {
-            this->clean_page(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+            this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
             this->reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
 		return;
@@ -481,7 +481,7 @@ namespace osprey::memprog {
             this->key_page_seq = this->buffer_start_seq - 1;
             this->key_page_address = page_address;
 
-            this->clean_page(page_address, lib::page_size);
+            this->clean_pages(page_address, lib::page_size);
 
             /* Prefetch the key page, but don't prefault it. */
             this->prefetch_vectorizer.add_range(reinterpret_cast<void*>(page_address), lib::page_size);
