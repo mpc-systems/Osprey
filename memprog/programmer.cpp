@@ -51,8 +51,7 @@ namespace osprey::memprog {
     MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
         : is_mapped_latencies("is_mapped", print_stats), clean_latencies("clean", print_stats),
           reclaim_latencies("reclaim", print_stats), prefetch_latencies("prefetch", print_stats),
-          prefault_latencies("prefault", print_stats), waiting_latencies("waiting", print_stats), swapout_ready(false),
-          swapout_stop(false), swapout_pages(), swapout_pages_pending() {
+          prefault_latencies("prefault", print_stats), swapout_pages(), swapout_pages_pending() {
         if (target_pid <= 0) {
             this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
             if (this->pagemap_fd == -1) {
@@ -247,21 +246,16 @@ namespace osprey::memprog {
     }
 
     void MemoryProgrammer::async_swapout_pages() {
-        while (!this->swapout_stop) {
-            if (get_rss_kb() < 2097152 - 131072) {
-                this->swapout_ready = false;
-                continue;
-            }
-            if (this->swapout_ready) {
-                std::vector<struct iovec> iovecs;
-                merge_pages(this->swapout_pages, iovecs);
-                for (struct iovec& iov : iovecs) {
-                    this->clean_page(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
-                    this->reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
-                }
-                this->swapout_ready = false;
-            }
+        if (get_rss_kb() < 2097152 - 131072) {
+            return;
         }
+        std::vector<struct iovec> iovecs;
+        merge_pages(this->swapout_pages, iovecs);
+        for (struct iovec& iov : iovecs) {
+            this->clean_page(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+            this->reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+        }
+		return;
     }
 
     BufferedProgrammer::BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity,
@@ -364,8 +358,7 @@ namespace osprey::memprog {
                                                  std::size_t prefetch_batch_size, bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), buffer_start_seq(0), next_prefetch_seq(0),
-          key_page_seq(SIZE_MAX), key_page_address(UINTPTR_MAX), programming_complete(false),
-          swapout_thread(&MemoryProgrammer::async_swapout_pages, this) {
+          key_page_seq(SIZE_MAX), key_page_address(UINTPTR_MAX), programming_complete(false) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -375,8 +368,6 @@ namespace osprey::memprog {
         } else {
             std::cout << "lost synchronization at sequence number " << this->key_page_seq << std::endl;
         }
-        this->swapout_stop = true;
-        this->swapout_thread.join();
     }
 
     void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
@@ -518,13 +509,9 @@ namespace osprey::memprog {
                 }
                 this->prefault_vectorizer.clear();
             }
-            this->waiting_latencies.start_event();
-            while (this->swapout_ready) {
-            }
-            this->waiting_latencies.finish_event();
             std::swap(this->swapout_pages, this->swapout_pages_pending);
             std::swap(this->swapout_pages_pending, prefaulted);
-            this->swapout_ready = true;
+			this->async_swapout_pages();
         }
     }
 

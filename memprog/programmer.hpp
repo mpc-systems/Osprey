@@ -60,14 +60,8 @@ namespace osprey::memprog {
         util::AddressVectorizer prefetch_vectorizer;
         util::AddressVectorizer prefault_vectorizer;
 
-        util::DisjointLatencyStreamStats waiting_latencies;
-
         std::set<std::uintptr_t> swapout_pages;
         std::set<std::uintptr_t> swapout_pages_pending;
-
-        std::atomic<bool> swapout_stop;
-        std::atomic<bool> swapout_ready;
-        std::atomic<bool> swapout_prepare;
 
     private:
         int target_fd;
@@ -133,8 +127,6 @@ namespace osprey::memprog {
 
         /* If true, done processing the entire trace. */
         bool programming_complete;
-
-        std::thread swapout_thread;
     };
 }
 
