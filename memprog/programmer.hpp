@@ -117,14 +117,10 @@ namespace osprey::memprog {
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> clean_page_set;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> reclaim_page_set;
 
-        static void process_prefetch_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
-                                              std::map<std::string, std::any> args);
-        static void process_prefault_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
-                                              std::map<std::string, std::any> args);
-        static void process_clean_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
-                                           std::map<std::string, std::any> args);
-        static void process_reclaim_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
-                                             std::map<std::string, std::any> args);
+        void process_prefetch_page_set(std::map<std::string, std::any> args) const;
+        void process_prefault_page_set(std::map<std::string, std::any> args) const;
+        void process_clean_page_set(std::map<std::string, std::any> args) const;
+        void process_reclaim_page_set(std::map<std::string, std::any> args) const;
 
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> get_unmap_page_address();
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> generate_page_set();
