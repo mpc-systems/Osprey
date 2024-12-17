@@ -358,7 +358,7 @@ namespace osprey::memprog {
 
     void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) const {
         std::vector<struct iovec> iovecs;
-		std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set = this->prefault_page_set;
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set = this->prefault_page_set;
         std::uintptr_t page_access = std::any_cast<std::uintptr_t>(args.at("page_access"));
         page_set.second.erase(page_access);
         page_set.second.erase(page_set.first);
@@ -376,7 +376,11 @@ namespace osprey::memprog {
             return;
         }
         std::vector<struct iovec> iovecs;
-        merge_pages(this->clean_page_set.second, iovecs);
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set;
+        std::set_difference(this->clean_page_set.second.begin(), this->clean_page_set.second.end(),
+                            this->prefault_page_set.second.begin(), this->prefault_page_set.second.end(),
+                            std::inserter(page_set.second, page_set.second.begin()));
+        merge_pages(page_set.second, iovecs);
         for (struct iovec& iov : iovecs) {
             MemoryProgrammer::clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
@@ -388,7 +392,11 @@ namespace osprey::memprog {
             return;
         }
         std::vector<struct iovec> iovecs;
-        merge_pages(this->reclaim_page_set.second, iovecs);
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set;
+        std::set_difference(this->reclaim_page_set.second.begin(), this->reclaim_page_set.second.end(),
+                            this->prefault_page_set.second.begin(), this->prefault_page_set.second.end(),
+                            std::inserter(page_set.second, page_set.second.begin()));
+        merge_pages(page_set.second, iovecs);
         for (struct iovec& iov : iovecs) {
             MemoryProgrammer::reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
