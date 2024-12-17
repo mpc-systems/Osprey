@@ -55,8 +55,8 @@ namespace osprey::memprog {
         void reclaim_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
         void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
-        util::AddressVectorizer prefetch_vectorizer;
-        util::AddressVectorizer prefault_vectorizer;
+        std::set<std::uintptr_t> prefetch_page_set;
+        std::set<std::uintptr_t> prefault_page_set;
 
         std::set<std::uintptr_t> swapout_pages;
         std::set<std::uintptr_t> swapout_pages_pending;

@@ -348,7 +348,7 @@ namespace osprey::memprog {
             }
 
             /* Prefetch the page. */
-            this->prefetch_vectorizer.add_range(reinterpret_cast<void*>(this->buffer[prefetch_idx]), lib::page_size);
+            this->prefetch_page_set.insert(this->buffer[prefetch_idx]);
         }
 
         /* At this point, batch_size + lookahead pages are buffered. */
@@ -382,7 +382,7 @@ namespace osprey::memprog {
 
                 if (!prefaulted.contains(prefault_address)) {
                     /* Prefault the page. */
-                    this->prefault_vectorizer.add_range(reinterpret_cast<void*>(prefault_address), lib::page_size);
+                    this->prefault_page_set.insert(prefault_address);
                     prefaulted.insert(prefault_address);
                 }
             }
@@ -419,7 +419,7 @@ namespace osprey::memprog {
         this->clean_pages(page_address, lib::page_size);
 
         /* Prefetch the key page, but don't prefault it. */
-        this->prefetch_vectorizer.add_range(reinterpret_cast<void*>(page_address), lib::page_size);
+        this->prefetch_page_set.insert(page_address);
         this->next_prefetch_seq = std::max(prefetch_end_seq, this->key_page_seq + 1);
 
         if constexpr (debug) {
@@ -440,21 +440,23 @@ namespace osprey::memprog {
 
             /* Actually prefetch and prefault. */
             {
-                auto [iov, size] = this->prefetch_vectorizer.get_vector();
-                for (std::size_t i = 0; i < size; i++) {
-                    this->prefetch_pages(reinterpret_cast<std::uintptr_t>(iov[i].iov_base), iov[i].iov_len);
+                std::vector<struct iovec> iovecs;
+                merge_pages(this->prefetch_page_set, iovecs);
+                for (struct iovec& iov : iovecs) {
+                    this->prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
                 }
-                this->prefetch_vectorizer.clear();
+                this->prefetch_page_set.clear();
             }
             {
-                auto [iov, size] = this->prefault_vectorizer.get_vector();
+                std::vector<struct iovec> iovecs;
+                merge_pages(this->prefault_page_set, iovecs);
                 {
                     lib::ContentObliviousFaultWatcherPause pause(page_access);
-                    for (std::size_t i = 0; i < size; i++) {
-                        this->prefault_pages(reinterpret_cast<std::uintptr_t>(iov[i].iov_base), iov[i].iov_len);
+                    for (struct iovec& iov : iovecs) {
+                        this->prefault_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
                     }
                 }
-                this->prefault_vectorizer.clear();
+                this->prefault_page_set.clear();
             }
             this->async_swapout_pages();
         }
