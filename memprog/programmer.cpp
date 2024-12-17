@@ -307,6 +307,10 @@ namespace osprey::memprog {
             }
             page_address = *this->buffer.start_read_unchecked();
             this->buffer.finish_read();
+            if (page_address == 0) {
+                continue;
+            }
+
             mapped_page_set.insert(page_address);
             this->clean_pages(page_address, lib::page_size);
         } while (this->is_mapped(page_address));
