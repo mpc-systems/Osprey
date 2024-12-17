@@ -285,7 +285,7 @@ namespace osprey::memprog {
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), key_page_address(UINTPTR_MAX),
           programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(1), prefault_page_set_index(3),
-          prefetch_page_set_index(5), operate_page_sets(6, {0, {}}) {
+          prefetch_page_set_index(7), operate_page_sets(8, {0, {}}) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
