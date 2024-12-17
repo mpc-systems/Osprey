@@ -339,7 +339,7 @@ namespace osprey::memprog {
     void Buffered3POProgrammer::update_operate_page_sets(bool first_access) {
         this->reclaim_page_set = std::move(this->clean_page_set);
         this->clean_page_set = std::move(this->prefault_page_set);
-        this->prefault_page_set = (first_access) ? this->generate_page_set() : this->prefetch_page_set;
+        this->prefault_page_set = (first_access) ? this->generate_page_set() : std::move(this->prefetch_page_set);
         this->prefetch_page_set = this->generate_page_set();
 
         this->key_page_address = this->prefault_page_set.first;
