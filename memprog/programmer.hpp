@@ -107,14 +107,6 @@ namespace osprey::memprog {
         std::size_t lookahead;
         std::size_t batch_size;
 
-        /* Index in the trace of the first entry in the buffer. */
-        std::size_t buffer_start_seq;
-
-        /* Index in the trace of the next entry to prefetch. */
-        std::size_t next_prefetch_seq;
-
-        /* Index in the trace of the current key page. */
-        std::size_t key_page_seq;
         std::uintptr_t key_page_address;
 
         /* If true, done processing the entire trace. */
@@ -136,7 +128,7 @@ namespace osprey::memprog {
 
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> get_unmap_page_address();
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> generate_page_set();
-        void update_operating_pages(bool first_access);
+        void update_operate_page_sets(bool first_access);
     };
 }
 

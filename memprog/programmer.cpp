@@ -280,9 +280,8 @@ namespace osprey::memprog {
     Buffered3POProgrammer::Buffered3POProgrammer(pid_t target_pid, int trace_fd, std::size_t num_lookahead_accesses,
                                                  std::size_t prefetch_batch_size, bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
-          lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), buffer_start_seq(0), next_prefetch_seq(0),
-          key_page_seq(SIZE_MAX), key_page_address(UINTPTR_MAX), programming_complete(false), prefetch_page_set(),
-          prefault_page_set(), clean_page_set(), reclaim_page_set() {
+          lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), key_page_address(UINTPTR_MAX),
+          programming_complete(false), prefetch_page_set(), prefault_page_set(), clean_page_set(), reclaim_page_set() {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -290,7 +289,7 @@ namespace osprey::memprog {
         if (this->programming_complete) {
             std::cout << "synchronized until the end" << std::endl;
         } else {
-            std::cout << "lost synchronization at sequence number " << this->key_page_seq << std::endl;
+            std::cout << "lost synchronization" << std::endl;
         }
     }
 
@@ -307,7 +306,6 @@ namespace osprey::memprog {
             }
             page_address = *this->buffer.start_read_unchecked();
             this->buffer.finish_read();
-            this->buffer_start_seq++;
             mapped_page_set.insert(page_address);
             this->clean_pages(page_address, lib::page_size);
         } while (this->is_mapped(page_address));
@@ -330,7 +328,6 @@ namespace osprey::memprog {
 
             page_address = *this->buffer.start_read_unchecked();
             this->buffer.finish_read();
-            this->buffer_start_seq++;
             page_set.insert(page_address);
         }
     out:
@@ -339,7 +336,7 @@ namespace osprey::memprog {
         return {unmap_page_address.first, page_set};
     }
 
-    void Buffered3POProgrammer::update_operating_pages(bool first_access) {
+    void Buffered3POProgrammer::update_operate_page_sets(bool first_access) {
         this->reclaim_page_set = std::move(this->clean_page_set);
         this->clean_page_set = std::move(this->prefault_page_set);
         this->prefault_page_set = (first_access) ? this->generate_page_set() : this->prefetch_page_set;
@@ -404,7 +401,7 @@ namespace osprey::memprog {
 
     void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
         if (this->key_page_address == UINTPTR_MAX || this->key_page_address == page_access) {
-            this->update_operating_pages(this->key_page_address == UINTPTR_MAX);
+            this->update_operate_page_sets(this->key_page_address == UINTPTR_MAX);
 
             this->prefetch_latencies.start_event();
             this->process_prefetch_page_set(this->prefetch_page_set, {});
