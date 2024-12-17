@@ -282,7 +282,7 @@ namespace osprey::memprog {
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), key_page_address(UINTPTR_MAX),
           programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(1), prefault_page_set_index(2),
-          prefetch_page_set_index(3), operate_page_sets(4, {0, {}}) {
+          prefetch_page_set_index(5), operate_page_sets(6, {0, {}}) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -341,7 +341,7 @@ namespace osprey::memprog {
         return {unmap_page_address.first, page_set};
     }
 
-    void Buffered3POProgrammer::update_operate_page_sets(bool first_access) {
+    void Buffered3POProgrammer::update_operate_page_sets() {
         do {
             this->operate_page_sets.push(std::move(this->generate_page_set()));
         } while (this->prefault_page_set().first == 0);
@@ -352,6 +352,18 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_prefetch_page_set(std::map<std::string, std::any> args) const {
+        {
+            if (std::any_cast<bool>(args.at("first_access"))) {
+                for (std::size_t i = this->prefault_page_set_index; i < this->prefetch_page_set_index; i++) {
+                    std::vector<struct iovec> iovecs;
+                    merge_pages(this->operate_page_sets[i].second, iovecs);
+                    for (struct iovec& iov : iovecs) {
+                        MemoryProgrammer::prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+                    }
+                }
+            }
+        }
+
         std::vector<struct iovec> iovecs;
         merge_pages(this->prefetch_page_set().second, iovecs);
         for (struct iovec& iov : iovecs) {
@@ -408,10 +420,10 @@ namespace osprey::memprog {
 
     void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
         if (this->key_page_address == UINTPTR_MAX || this->key_page_address == page_access) {
-            this->update_operate_page_sets(this->key_page_address == UINTPTR_MAX);
+            this->update_operate_page_sets();
 
             this->prefetch_latencies.start_event();
-            this->process_prefetch_page_set({});
+            this->process_prefetch_page_set({{"first_access", this->key_page_address == UINTPTR_MAX}});
             this->prefetch_latencies.finish_event();
 
             this->prefault_latencies.start_event();
