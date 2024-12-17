@@ -23,12 +23,14 @@
 
 #include <sys/uio.h>
 
+#include <any>
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <ios>
 #include <iostream>
+#include <map>
 #include <set>
 #include <thread>
 
@@ -45,8 +47,6 @@ namespace osprey::memprog {
         MemoryProgrammer(pid_t target_pid, bool print_stats = false);
         virtual ~MemoryProgrammer();
 
-        void async_swapout_pages();
-
     protected:
         bool is_mapped(std::uintptr_t address);
 
@@ -54,10 +54,6 @@ namespace osprey::memprog {
         void prefault_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
         void reclaim_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
         void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
-
-        std::pair<std::uintptr_t, std::set<std::uintptr_t>> prefetch_page_set;
-        std::pair<std::uintptr_t, std::set<std::uintptr_t>> prefault_page_set;
-        std::pair<std::uintptr_t, std::set<std::uintptr_t>> swapout_page_set;
 
     private:
         int target_fd;
@@ -123,6 +119,20 @@ namespace osprey::memprog {
 
         /* If true, done processing the entire trace. */
         bool programming_complete;
+
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> prefetch_page_set;
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> prefault_page_set;
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> clean_page_set;
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> reclaim_page_set;
+
+        void process_prefetch_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
+                                       std::map<std::string, std::any> args);
+        void process_prefault_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
+                                       std::map<std::string, std::any> args);
+        void process_clean_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
+                                    std::map<std::string, std::any> args);
+        void process_reclaim_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
+                                      std::map<std::string, std::any> args);
 
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> get_unmap_page_address();
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> generate_page_set();
