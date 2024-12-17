@@ -61,18 +61,12 @@ namespace osprey::lib {
      */
     class ContentObliviousFaultWatcherPause {
     public:
-        ContentObliviousFaultWatcherPause(const struct iovec* iov, std::size_t count);
-        ContentObliviousFaultWatcherPause(std::uintptr_t all_pages_except);
+        ContentObliviousFaultWatcherPause();
         ~ContentObliviousFaultWatcherPause();
 
     private:
         void pause_watching();
         void unpause_watching();
-
-        const struct iovec* pause_iov;
-        std::size_t pause_iov_count;
-
-        struct iovec pause_iov_ranges[2];
 
         static util::DisjointLatencyStreamStats pause_stats;
         static util::DisjointLatencyStreamStats unpause_stats;

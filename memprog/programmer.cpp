@@ -366,7 +366,7 @@ namespace osprey::memprog {
         page_set.second.erase(page_set.first);
         merge_pages(page_set.second, iovecs);
         {
-            lib::ContentObliviousFaultWatcherPause pause(page_access);
+            lib::ContentObliviousFaultWatcherPause pause;
             for (struct iovec& iov : iovecs) {
                 MemoryProgrammer::prefault_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
             }

@@ -427,36 +427,7 @@ namespace osprey::lib {
     util::DisjointLatencyStreamStats ContentObliviousFaultWatcherPause::pause_stats("UFFD Pause", true);
     util::DisjointLatencyStreamStats ContentObliviousFaultWatcherPause::unpause_stats("UFFD Unpause", true);
 
-    ContentObliviousFaultWatcherPause::ContentObliviousFaultWatcherPause(const struct iovec* iov, std::size_t count)
-        : pause_iov(iov), pause_iov_count(count) {
-        this->pause_watching();
-    }
-
-    ContentObliviousFaultWatcherPause::ContentObliviousFaultWatcherPause(std::uintptr_t all_pages_except)
-        : pause_iov(&this->pause_iov_ranges[0]), pause_iov_count(2) {
-        std::size_t total_bytes_allocated = page_allocator->get_total_bytes_allocated();
-
-        if (page_offset(reinterpret_cast<void*>(all_pages_except)) != 0 ||
-            all_pages_except < content_oblivious_memory_region_base ||
-            all_pages_except - content_oblivious_memory_region_base >= total_bytes_allocated) {
-            std::stringstream sstream;
-            sstream << std::hex << all_pages_except;
-            throw std::invalid_argument("Invalid page: 0x" + sstream.str());
-        }
-
-        this->pause_iov_ranges[0].iov_base = reinterpret_cast<void*>(content_oblivious_memory_region_base);
-        this->pause_iov_ranges[0].iov_len = all_pages_except - content_oblivious_memory_region_base;
-        this->pause_iov_ranges[1].iov_base = reinterpret_cast<void*>(all_pages_except + page_size);
-        this->pause_iov_ranges[1].iov_len =
-            total_bytes_allocated - (all_pages_except + page_size - content_oblivious_memory_region_base);
-
-        if (this->pause_iov_ranges[0].iov_len == 0 || this->pause_iov_ranges[1].iov_len == 0) {
-            this->pause_iov_count = 1;
-            if (this->pause_iov_ranges[0].iov_len == 0) {
-                this->pause_iov = &this->pause_iov_ranges[1];
-            }
-        }
-
+    ContentObliviousFaultWatcherPause::ContentObliviousFaultWatcherPause() {
         this->pause_watching();
     }
 
@@ -466,10 +437,6 @@ namespace osprey::lib {
 
     void ContentObliviousFaultWatcherPause::pause_watching() {
         ContentObliviousFaultWatcherPause::pause_stats.start_event();
-        // for (std::size_t i = 0; i != this->pause_iov_count; i++) {
-        //     page_allocator->pause_watching_faults(reinterpret_cast<std::uintptr_t>(this->pause_iov[i].iov_base),
-        //                                           this->pause_iov[i].iov_len);
-        // }
         if (ioctl(page_allocator->get_fault_fd(), UFFDIO_PAUSE, nullptr) != 0) {
             throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_PAUSE)");
         }
@@ -478,10 +445,6 @@ namespace osprey::lib {
 
     void ContentObliviousFaultWatcherPause::unpause_watching() {
         ContentObliviousFaultWatcherPause::unpause_stats.start_event();
-        // for (std::size_t i = 0; i != this->pause_iov_count; i++) {
-        //     page_allocator->resume_watching_faults(reinterpret_cast<std::uintptr_t>(this->pause_iov[i].iov_base),
-        //                                            this->pause_iov[i].iov_len);
-        // }
         if (ioctl(page_allocator->get_fault_fd(), UFFDIO_UNPAUSE, nullptr) != 0) {
             throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_UNPAUSE)");
         }
