@@ -39,6 +39,7 @@
 #include "memprog/handler.hpp"
 #include "memprog/watcher.hpp"
 #include "util/address.hpp"
+#include "util/ringqueue.hpp"
 #include "util/stats.hpp"
 
 namespace osprey::memprog {
@@ -112,10 +113,44 @@ namespace osprey::memprog {
         /* If true, done processing the entire trace. */
         bool programming_complete;
 
-        std::pair<std::uintptr_t, std::set<std::uintptr_t>> prefetch_page_set;
-        std::pair<std::uintptr_t, std::set<std::uintptr_t>> prefault_page_set;
-        std::pair<std::uintptr_t, std::set<std::uintptr_t>> clean_page_set;
-        std::pair<std::uintptr_t, std::set<std::uintptr_t>> reclaim_page_set;
+        util::RingQueue<std::pair<std::uintptr_t, std::set<std::uintptr_t>>> operate_page_sets;
+
+        const std::size_t reclaim_page_set_index;
+        const std::size_t clean_page_set_index;
+        const std::size_t prefault_page_set_index;
+        const std::size_t prefetch_page_set_index;
+
+        inline std::pair<std::uintptr_t, std::set<std::uintptr_t>>& prefetch_page_set() {
+            return this->operate_page_sets[this->prefetch_page_set_index];
+        }
+
+        inline std::pair<std::uintptr_t, std::set<std::uintptr_t>>& prefault_page_set() {
+            return this->operate_page_sets[this->prefault_page_set_index];
+        }
+
+        inline std::pair<std::uintptr_t, std::set<std::uintptr_t>>& clean_page_set() {
+            return this->operate_page_sets[this->clean_page_set_index];
+        }
+
+        inline std::pair<std::uintptr_t, std::set<std::uintptr_t>>& reclaim_page_set() {
+            return this->operate_page_sets[this->reclaim_page_set_index];
+        }
+
+        inline const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& prefetch_page_set() const {
+            return this->operate_page_sets[this->prefetch_page_set_index];
+        }
+
+        inline const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& prefault_page_set() const {
+            return this->operate_page_sets[this->prefault_page_set_index];
+        }
+
+        inline const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& clean_page_set() const {
+            return this->operate_page_sets[this->clean_page_set_index];
+        }
+
+        inline const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& reclaim_page_set() const {
+            return this->operate_page_sets[this->reclaim_page_set_index];
+        }
 
         void process_prefetch_page_set(std::map<std::string, std::any> args) const;
         void process_prefault_page_set(std::map<std::string, std::any> args) const;

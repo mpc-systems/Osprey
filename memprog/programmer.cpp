@@ -281,7 +281,8 @@ namespace osprey::memprog {
                                                  std::size_t prefetch_batch_size, bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), key_page_address(UINTPTR_MAX),
-          programming_complete(false), prefetch_page_set(), prefault_page_set(), clean_page_set(), reclaim_page_set() {
+          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(1), prefault_page_set_index(2),
+          prefetch_page_set_index(3), operate_page_sets(4, {0, {}}) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -337,20 +338,18 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::update_operate_page_sets(bool first_access) {
-        this->reclaim_page_set = std::move(this->clean_page_set);
-        this->clean_page_set = std::move(this->prefault_page_set);
-        this->prefault_page_set = (first_access) ? this->generate_page_set() : std::move(this->prefetch_page_set);
-        this->prefetch_page_set = this->generate_page_set();
+        do {
+            this->operate_page_sets.push(std::move(this->generate_page_set()));
+        } while (this->prefault_page_set().first == 0);
 
-        this->key_page_address = this->prefault_page_set.first;
+        this->key_page_address = this->prefault_page_set().first;
 
-        /* TODO: minimize sequence numbers to avoid overflow. */
         return;
     }
 
     void Buffered3POProgrammer::process_prefetch_page_set(std::map<std::string, std::any> args) const {
         std::vector<struct iovec> iovecs;
-        merge_pages(this->prefetch_page_set.second, iovecs);
+        merge_pages(this->prefetch_page_set().second, iovecs);
         for (struct iovec& iov : iovecs) {
             MemoryProgrammer::prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
@@ -358,7 +357,7 @@ namespace osprey::memprog {
 
     void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) const {
         std::vector<struct iovec> iovecs;
-        std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set = this->prefault_page_set;
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set = this->prefault_page_set();
         std::uintptr_t page_access = std::any_cast<std::uintptr_t>(args.at("page_access"));
         page_set.second.erase(page_access);
         page_set.second.erase(page_set.first);
@@ -377,8 +376,8 @@ namespace osprey::memprog {
         }
         std::vector<struct iovec> iovecs;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set;
-        std::set_difference(this->clean_page_set.second.begin(), this->clean_page_set.second.end(),
-                            this->prefault_page_set.second.begin(), this->prefault_page_set.second.end(),
+        std::set_difference(this->clean_page_set().second.begin(), this->clean_page_set().second.end(),
+                            this->prefault_page_set().second.begin(), this->prefault_page_set().second.end(),
                             std::inserter(page_set.second, page_set.second.begin()));
         merge_pages(page_set.second, iovecs);
         for (struct iovec& iov : iovecs) {
@@ -393,8 +392,8 @@ namespace osprey::memprog {
         }
         std::vector<struct iovec> iovecs;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set;
-        std::set_difference(this->reclaim_page_set.second.begin(), this->reclaim_page_set.second.end(),
-                            this->prefault_page_set.second.begin(), this->prefault_page_set.second.end(),
+        std::set_difference(this->reclaim_page_set().second.begin(), this->reclaim_page_set().second.end(),
+                            this->prefault_page_set().second.begin(), this->prefault_page_set().second.end(),
                             std::inserter(page_set.second, page_set.second.begin()));
         merge_pages(page_set.second, iovecs);
         for (struct iovec& iov : iovecs) {
