@@ -50,20 +50,20 @@ namespace osprey::memprog {
     protected:
         bool is_mapped(std::uintptr_t address);
 
-        void prefetch_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
-        void prefault_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
-        void reclaim_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
-        void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
-
-    private:
-        int target_fd;
-        int pagemap_fd;
+        static void prefetch_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        static void prefault_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        static void reclaim_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        static void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
         util::DisjointLatencyStreamStats is_mapped_latencies;
         util::DisjointLatencyStreamStats clean_latencies;
         util::DisjointLatencyStreamStats reclaim_latencies;
         util::DisjointLatencyStreamStats prefetch_latencies;
         util::DisjointLatencyStreamStats prefault_latencies;
+
+    private:
+        int target_fd;
+        int pagemap_fd;
     };
 
     class BufferedProgrammer : public MemoryProgrammer {
@@ -125,14 +125,14 @@ namespace osprey::memprog {
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> clean_page_set;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> reclaim_page_set;
 
-        void process_prefetch_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
-                                       std::map<std::string, std::any> args);
-        void process_prefault_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
-                                       std::map<std::string, std::any> args);
-        void process_clean_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
-                                    std::map<std::string, std::any> args);
-        void process_reclaim_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
-                                      std::map<std::string, std::any> args);
+        static void process_prefetch_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
+                                              std::map<std::string, std::any> args);
+        static void process_prefault_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
+                                              std::map<std::string, std::any> args);
+        static void process_clean_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
+                                           std::map<std::string, std::any> args);
+        static void process_reclaim_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
+                                             std::map<std::string, std::any> args);
 
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> get_unmap_page_address();
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> generate_page_set();

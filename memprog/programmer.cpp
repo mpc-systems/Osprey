@@ -112,41 +112,33 @@ namespace osprey::memprog {
     }
 
     void MemoryProgrammer::clean_pages(std::uintptr_t page_address, std::size_t page_size) {
-        this->clean_latencies.start_event();
         // std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
         // std::dec << std::endl;
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_PAGEOUT) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
         }
-        this->clean_latencies.finish_event();
     }
 
     void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t page_size) {
-        this->prefetch_latencies.start_event();
         // std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
         // std::dec << std::endl;
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_WILLNEED) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
         }
-        this->prefetch_latencies.finish_event();
     }
 
     void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t page_size) {
-        this->prefault_latencies.start_event();
         // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
         // std::dec << std::endl;
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_POPULATE_WRITE) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE_WRITE)");
         }
-        this->prefault_latencies.finish_event();
     }
 
     void MemoryProgrammer::reclaim_pages(std::uintptr_t page_address, std::size_t page_size) {
-        this->reclaim_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, 24) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_RECLAIM)");
         }
-        this->reclaim_latencies.finish_event();
     }
 
     void merge_pages(const std::set<std::uintptr_t>& pages, std::vector<struct iovec>& iovecs) {
@@ -362,10 +354,10 @@ namespace osprey::memprog {
     void Buffered3POProgrammer::process_prefetch_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set,
                                                           std::map<std::string, std::any> args) {
         std::vector<struct iovec> iovecs;
-        this->prefetch_page_set.second.erase(this->prefetch_page_set.first);
-        merge_pages(this->prefetch_page_set.second, iovecs);
+        page_set.second.erase(page_set.first);
+        merge_pages(page_set.second, iovecs);
         for (struct iovec& iov : iovecs) {
-            this->prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+            MemoryProgrammer::prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
     }
 
@@ -373,13 +365,13 @@ namespace osprey::memprog {
                                                           std::map<std::string, std::any> args) {
         std::vector<struct iovec> iovecs;
         std::uintptr_t page_access = std::any_cast<std::uintptr_t>(args.at("page_access"));
-        this->prefault_page_set.second.erase(page_access);
-        this->prefault_page_set.second.erase(this->prefault_page_set.first);
-        merge_pages(this->prefault_page_set.second, iovecs);
+        page_set.second.erase(page_access);
+        page_set.second.erase(page_set.first);
+        merge_pages(page_set.second, iovecs);
         {
             lib::ContentObliviousFaultWatcherPause pause(page_access);
             for (struct iovec& iov : iovecs) {
-                this->prefault_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+                MemoryProgrammer::prefault_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
             }
         }
     }
@@ -390,9 +382,9 @@ namespace osprey::memprog {
             return;
         }
         std::vector<struct iovec> iovecs;
-        merge_pages(this->clean_page_set.second, iovecs);
+        merge_pages(page_set.second, iovecs);
         for (struct iovec& iov : iovecs) {
-            this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+            MemoryProgrammer::clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
         return;
     }
@@ -403,9 +395,9 @@ namespace osprey::memprog {
             return;
         }
         std::vector<struct iovec> iovecs;
-        merge_pages(this->reclaim_page_set.second, iovecs);
+        merge_pages(page_set.second, iovecs);
         for (struct iovec& iov : iovecs) {
-            this->reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+            MemoryProgrammer::reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
         return;
     }
@@ -414,10 +406,21 @@ namespace osprey::memprog {
         if (this->key_page_address == UINTPTR_MAX || this->key_page_address == page_access) {
             this->update_operating_pages(this->key_page_address == UINTPTR_MAX);
 
+            this->prefetch_latencies.start_event();
             this->process_prefetch_page_set(this->prefetch_page_set, {});
+            this->prefetch_latencies.finish_event();
+
+            this->prefault_latencies.start_event();
             this->process_prefault_page_set(this->prefault_page_set, {{"page_access", page_access}});
+            this->prefault_latencies.finish_event();
+
+            this->clean_latencies.start_event();
             this->process_clean_page_set(this->clean_page_set, {});
+            this->clean_latencies.finish_event();
+
+            this->reclaim_latencies.start_event();
             this->process_reclaim_page_set(this->reclaim_page_set, {});
+            this->reclaim_latencies.finish_event();
         }
     }
 
