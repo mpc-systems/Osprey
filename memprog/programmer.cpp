@@ -308,6 +308,27 @@ namespace osprey::memprog {
         }
     }
 
+    std::pair<std::uintptr_t, std::set<std::uintptr_t>> Buffered3POProgrammer::generate_page_set() {
+        std::set<std::uintptr_t> page_set;
+        std::uintptr_t page_address = UINTPTR_MAX;
+        for (std::size_t i = 0; i < this->batch_size; i++) {
+            while (this->buffer.get_space_occupied() == 0) {
+                if (this->buffer_trace()) {
+                    this->programming_complete = true;
+                    goto out;
+                }
+            }
+
+            page_address = *this->buffer.start_read_unchecked();
+            this->buffer.finish_read();
+            this->buffer_start_seq++;
+            page_set.insert(page_address);
+        }
+    out:
+        page_set.erase(page_address);
+        return {page_address, page_set};
+    }
+
     void Buffered3POProgrammer::update_operating_pages() {
         /* Buffer should start right after the current key page. */
         assert(this->key_page_seq + 1 == this->buffer_start_seq);

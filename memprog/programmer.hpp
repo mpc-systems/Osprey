@@ -126,6 +126,7 @@ namespace osprey::memprog {
         /* If true, done processing the entire trace. */
         bool programming_complete;
 
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> generate_page_set();
         void update_operating_pages();
     };
 }
