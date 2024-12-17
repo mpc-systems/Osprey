@@ -113,29 +113,32 @@ namespace osprey::memprog {
 
     void MemoryProgrammer::clean_pages(std::uintptr_t page_address, std::size_t page_size) {
         // std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
-        // std::dec << std::endl;
+        // std::dec
+        //           << std::endl;
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_PAGEOUT) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
         }
     }
 
     void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t page_size) {
-        // std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
-        // std::dec << std::endl;
+        // std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+        //           << std::dec << std::endl;
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_WILLNEED) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
         }
     }
 
     void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t page_size) {
-        // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
-        // std::dec << std::endl;
+        // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+        //           << std::dec << std::endl;
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_POPULATE_WRITE) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE_WRITE)");
         }
     }
 
     void MemoryProgrammer::reclaim_pages(std::uintptr_t page_address, std::size_t page_size) {
+        // std::cerr << "Reclaiming from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+        //           << std::dec << std::endl;
         if (madvise(reinterpret_cast<void*>(page_address), page_size, 24) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_RECLAIM)");
         }
@@ -281,7 +284,7 @@ namespace osprey::memprog {
                                                  std::size_t prefetch_batch_size, bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), key_page_address(UINTPTR_MAX),
-          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(1), prefault_page_set_index(2),
+          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(1), prefault_page_set_index(3),
           prefetch_page_set_index(5), operate_page_sets(6, {0, {}}) {
     }
 
@@ -420,10 +423,11 @@ namespace osprey::memprog {
 
     void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
         if (this->key_page_address == UINTPTR_MAX || this->key_page_address == page_access) {
+            bool first_access = this->key_page_address == UINTPTR_MAX;
             this->update_operate_page_sets();
 
             this->prefetch_latencies.start_event();
-            this->process_prefetch_page_set({{"first_access", this->key_page_address == UINTPTR_MAX}});
+            this->process_prefetch_page_set({{"first_access", first_access}});
             this->prefetch_latencies.finish_event();
 
             this->prefault_latencies.start_event();
@@ -437,6 +441,10 @@ namespace osprey::memprog {
             this->reclaim_latencies.start_event();
             this->process_reclaim_page_set({});
             this->reclaim_latencies.finish_event();
+        } else {
+            // std::cerr << "key page address 0x" << std::hex << this->key_page_address << " does not match page access
+            // 0x"
+            //           << page_access << std::dec << std::endl;
         }
     }
 
