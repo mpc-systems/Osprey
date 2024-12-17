@@ -394,28 +394,27 @@ namespace osprey::memprog {
         this->buffer.finish_read(this->batch_size);
         this->buffer_start_seq += this->batch_size;
 
-        std::uintptr_t page_address;
-        do {
-            if constexpr (debug) {
-                std::cout << "Candidate key page: " << this->buffer_start_seq << std::endl;
-            }
+        if constexpr (debug) {
+            std::cout << "Candidate key page: " << this->buffer_start_seq << std::endl;
+        }
 
-            /* Keep checking pages and see if any can be a key page. */
-            while (this->buffer.get_space_occupied() == 0) {
-                if (this->buffer_trace()) {
-                    this->programming_complete = true;
-                    return;
-                }
+        /* Keep checking pages and see if any can be a key page. */
+        while (this->buffer.get_space_occupied() == 0) {
+            if (this->buffer_trace()) {
+                this->programming_complete = true;
+                return;
             }
+        }
 
-            page_address = *this->buffer.start_read_unchecked();
-            this->buffer.finish_read();
-            this->buffer_start_seq++;
-        } while (prefaulted.contains(page_address));
+        std::uintptr_t page_address = *this->buffer.start_read_unchecked();
+        this->buffer.finish_read();
+        this->buffer_start_seq++;
 
         this->key_page_seq = this->buffer_start_seq - 1;
         this->key_page_address = page_address;
 
+        prefaulted.erase(page_address);
+        this->prefault_page_set.erase(page_address);
         this->clean_pages(page_address, lib::page_size);
 
         /* Prefetch the key page, but don't prefault it. */
