@@ -55,11 +55,9 @@ namespace osprey::memprog {
         void reclaim_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
         void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
-        std::set<std::uintptr_t> prefetch_page_set;
-        std::set<std::uintptr_t> prefault_page_set;
-
-        std::set<std::uintptr_t> swapout_pages;
-        std::set<std::uintptr_t> swapout_pages_pending;
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> prefetch_page_set;
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> prefault_page_set;
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> swapout_page_set;
 
     private:
         int target_fd;
@@ -126,8 +124,9 @@ namespace osprey::memprog {
         /* If true, done processing the entire trace. */
         bool programming_complete;
 
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> get_unmap_page_address();
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> generate_page_set();
-        void update_operating_pages();
+        void update_operating_pages(bool first_access);
     };
 }
 

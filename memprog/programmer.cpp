@@ -51,7 +51,7 @@ namespace osprey::memprog {
     MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
         : is_mapped_latencies("is_mapped", print_stats), clean_latencies("clean", print_stats),
           reclaim_latencies("reclaim", print_stats), prefetch_latencies("prefetch", print_stats),
-          prefault_latencies("prefault", print_stats), swapout_pages(), swapout_pages_pending() {
+          prefault_latencies("prefault", print_stats), swapout_page_set() {
         if (target_pid <= 0) {
             this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
             if (this->pagemap_fd == -1) {
@@ -113,6 +113,8 @@ namespace osprey::memprog {
 
     void MemoryProgrammer::clean_pages(std::uintptr_t page_address, std::size_t page_size) {
         this->clean_latencies.start_event();
+        // std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
+        // std::dec << std::endl;
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_PAGEOUT) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
         }
@@ -121,6 +123,8 @@ namespace osprey::memprog {
 
     void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t page_size) {
         this->prefetch_latencies.start_event();
+        // std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
+        // std::dec << std::endl;
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_WILLNEED) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
         }
@@ -129,6 +133,8 @@ namespace osprey::memprog {
 
     void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t page_size) {
         this->prefault_latencies.start_event();
+        // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
+        // std::dec << std::endl;
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_POPULATE_WRITE) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE_WRITE)");
         }
@@ -188,7 +194,7 @@ namespace osprey::memprog {
             return;
         }
         std::vector<struct iovec> iovecs;
-        merge_pages(this->swapout_pages, iovecs);
+        merge_pages(this->swapout_page_set.second, iovecs);
         for (struct iovec& iov : iovecs) {
             this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
             this->reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
@@ -308,6 +314,29 @@ namespace osprey::memprog {
         }
     }
 
+    std::pair<std::uintptr_t, std::set<std::uintptr_t>> Buffered3POProgrammer::get_unmap_page_address() {
+        std::set<std::uintptr_t> mapped_page_set;
+        uintptr_t page_address = UINTPTR_MAX;
+
+        do {
+            while (this->buffer.get_space_occupied() == 0) {
+                if (this->buffer_trace()) {
+                    this->programming_complete = true;
+                    goto out;
+                }
+            }
+            page_address = *this->buffer.start_read_unchecked();
+            this->buffer.finish_read();
+            this->buffer_start_seq++;
+            mapped_page_set.insert(page_address);
+            this->clean_pages(page_address, lib::page_size);
+        } while (this->is_mapped(page_address));
+
+    out:
+        mapped_page_set.erase(page_address);
+        return {page_address, mapped_page_set};
+    }
+
     std::pair<std::uintptr_t, std::set<std::uintptr_t>> Buffered3POProgrammer::generate_page_set() {
         std::set<std::uintptr_t> page_set;
         std::uintptr_t page_address = UINTPTR_MAX;
@@ -325,160 +354,48 @@ namespace osprey::memprog {
             page_set.insert(page_address);
         }
     out:
-        page_set.erase(page_address);
-        return {page_address, page_set};
+        std::pair<std::uintptr_t, std::set<std::uintptr_t>> unmap_page_address = this->get_unmap_page_address();
+        page_set.insert(unmap_page_address.second.begin(), unmap_page_address.second.end());
+        return {unmap_page_address.first, page_set};
     }
 
-    void Buffered3POProgrammer::update_operating_pages() {
-        /* Buffer should start right after the current key page. */
-        assert(this->key_page_seq + 1 == this->buffer_start_seq);
+    void Buffered3POProgrammer::update_operating_pages(bool first_access) {
+        this->swapout_page_set = std::move(this->prefault_page_set);
+        this->prefault_page_set = (first_access) ? this->generate_page_set() : this->prefetch_page_set;
+        this->prefetch_page_set = this->generate_page_set();
 
-        std::set<std::uintptr_t> prefaulted;
-
-        /*
-         * Consider the current key page prefaulted; it will be faulted in when
-         * resolving userfaultfd.
-         */
-        if (this->key_page_address != UINTPTR_MAX) {
-            prefaulted.insert(this->key_page_address);
-        }
-
-        if constexpr (debug) {
-            if (this->key_page_seq == SIZE_MAX) {
-                std::cout << "At first page fault" << std::endl;
-            } else {
-                std::cout << "At key page: " << this->key_page_seq << std::endl;
-            }
-        }
-
-        /* Prefetch the next batch. */
-        std::size_t prefetch_end_seq = this->key_page_seq + this->lookahead + this->batch_size + 1;
-        if constexpr (debug) {
-            std::cout << "Prefetching: " << this->next_prefetch_seq << " (incl.) to " << prefetch_end_seq << " (excl.)"
-                      << std::endl;
-        }
-        for (std::size_t prefetch_seq = this->next_prefetch_seq; prefetch_seq < prefetch_end_seq; prefetch_seq++) {
-            std::size_t prefetch_idx = prefetch_seq - this->buffer_start_seq;
-
-            /* Make sure that the item we'd like to prefetch is buffered. */
-            while (prefetch_idx >= this->buffer.get_space_occupied()) {
-                if (this->buffer_trace()) {
-                    this->programming_complete = true;
-                    return;
-                }
-            }
-
-            /* Prefetch the page. */
-            this->prefetch_page_set.insert(this->buffer[prefetch_idx]);
-        }
-
-        /* At this point, batch_size + lookahead pages are buffered. */
-
-        /*
-         * Prefault pages starting after our current key page, and ending at the earlier of
-         * the following two points: (1) the place where we start looking for the next key page,
-         * and (2) the place where we just prefetched above. Due to the second condition above,
-         * if lookahead < batch_size, then not all pages are prefaulted!
-         *
-         * At some point, revisiting the second option may make sense. Just because we prefetched
-         * a page, doesn't mean that prefaulting will block on I/O. The page may already be
-         * present, or may not require I/O to prefault. Think about the very first batch; with
-         * the above logic we won't prefault anything, even though these are zero-initialization
-         * prefaults that would only help.
-         *
-         * If we enforce, as a policy, that lookahead >= batch_size, then we can remove the
-         * second check. It will allow prefaulting on the very first batch, and have no other
-         * effects --- a strict win. The only question is what to do when lookahead < batch_size.
-         */
-        {
-            std::size_t prefault_end_seq = std::min(this->buffer_start_seq + this->batch_size, this->next_prefetch_seq);
-            if constexpr (debug) {
-                std::cout << "Prefaulting: " << this->buffer_start_seq << " (incl.) to " << prefault_end_seq
-                          << " (excl.)" << std::endl;
-            }
-            /* Note that this->buffer_start_seq == this->key_page_seq + 1. */
-            for (std::size_t prefault_seq = this->buffer_start_seq; prefault_seq != prefault_end_seq; prefault_seq++) {
-                std::size_t prefault_idx = prefault_seq - this->buffer_start_seq;
-                std::uintptr_t prefault_address = this->buffer[prefault_idx];
-
-                if (!prefaulted.contains(prefault_address)) {
-                    /* Prefault the page. */
-                    this->prefault_page_set.insert(prefault_address);
-                    prefaulted.insert(prefault_address);
-                }
-            }
-        }
-
-        this->next_prefetch_seq = prefetch_end_seq;
-
-        /* Identify the next key page, starting at batch_size entries after the previous key page. */
-        this->buffer.finish_read(this->batch_size);
-        this->buffer_start_seq += this->batch_size;
-
-        if constexpr (debug) {
-            std::cout << "Candidate key page: " << this->buffer_start_seq << std::endl;
-        }
-
-        /* Keep checking pages and see if any can be a key page. */
-        while (this->buffer.get_space_occupied() == 0) {
-            if (this->buffer_trace()) {
-                this->programming_complete = true;
-                return;
-            }
-        }
-
-        std::uintptr_t page_address = *this->buffer.start_read_unchecked();
-        this->buffer.finish_read();
-        this->buffer_start_seq++;
-
-        this->key_page_seq = this->buffer_start_seq - 1;
-        this->key_page_address = page_address;
-
-        prefaulted.erase(page_address);
-        this->prefault_page_set.erase(page_address);
-        this->clean_pages(page_address, lib::page_size);
-
-        /* Prefetch the key page, but don't prefault it. */
-        this->prefetch_page_set.insert(page_address);
-        this->next_prefetch_seq = std::max(prefetch_end_seq, this->key_page_seq + 1);
-
-        if constexpr (debug) {
-            std::cout << "Key page: " << this->key_page_seq << " (" << std::hex << this->key_page_address << std::dec
-                      << ")" << std::endl;
-        }
-
-        std::swap(this->swapout_pages, this->swapout_pages_pending);
-        std::swap(this->swapout_pages_pending, prefaulted);
+        this->key_page_address = this->prefault_page_set.first;
 
         /* TODO: minimize sequence numbers to avoid overflow. */
         return;
     }
 
     void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
-        if (this->key_page_seq == SIZE_MAX || page_access == this->key_page_address) {
-            this->update_operating_pages();
+        if (this->key_page_address == UINTPTR_MAX || this->key_page_address == page_access) {
+            this->update_operating_pages(this->key_page_address == UINTPTR_MAX);
 
             /* Actually prefetch and prefault. */
             {
                 std::vector<struct iovec> iovecs;
-                merge_pages(this->prefetch_page_set, iovecs);
+                this->prefetch_page_set.second.erase(this->prefetch_page_set.first);
+                merge_pages(this->prefetch_page_set.second, iovecs);
                 for (struct iovec& iov : iovecs) {
                     this->prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
                 }
-                this->prefetch_page_set.clear();
             }
+            this->async_swapout_pages();
             {
                 std::vector<struct iovec> iovecs;
-                merge_pages(this->prefault_page_set, iovecs);
+                this->prefault_page_set.second.erase(page_access);
+                this->prefault_page_set.second.erase(this->prefault_page_set.first);
+                merge_pages(this->prefault_page_set.second, iovecs);
                 {
                     lib::ContentObliviousFaultWatcherPause pause(page_access);
                     for (struct iovec& iov : iovecs) {
                         this->prefault_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
                     }
                 }
-                this->prefault_page_set.clear();
             }
-            this->async_swapout_pages();
         }
     }
 
