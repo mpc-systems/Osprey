@@ -118,6 +118,8 @@ namespace osprey::lib {
         if (!(ptr_addr < slab->pages || ptr_addr > (slab->pages + (page_size * slab->num_pages)))) {
             return slab->object_size;
         }
+        // TODO: return the right value in this case
+        return 0;
     }
 
     void SlabAllocator::get_allocator_statistics(AllocatorStats& stats) {
