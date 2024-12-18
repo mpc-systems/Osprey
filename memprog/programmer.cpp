@@ -51,7 +51,9 @@ namespace osprey::memprog {
     MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
         : is_mapped_latencies("is_mapped", print_stats), clean_latencies("clean", print_stats),
           reclaim_latencies("reclaim", print_stats), prefetch_latencies("prefetch", print_stats),
-          prefault_latencies("prefault", print_stats) {
+          prefault_latencies("prefault", print_stats), madv_willneed_latencies("madv_willneed", print_stats),
+          madv_populate_latencies("madv_populate", print_stats), madv_pageout_latencies("madv_pageout", print_stats),
+          madv_reclaim_latencies("madv_reclaim", print_stats) {
         if (target_pid <= 0) {
             this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
             if (this->pagemap_fd == -1) {
@@ -115,33 +117,41 @@ namespace osprey::memprog {
         // std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
         // std::dec
         //           << std::endl;
+        this->madv_pageout_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_PAGEOUT) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
         }
+        this->madv_pageout_latencies.finish_event();
     }
 
     void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t page_size) {
         // std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
         //           << std::dec << std::endl;
+        this->madv_willneed_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_WILLNEED) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
         }
+        this->madv_willneed_latencies.finish_event();
     }
 
     void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t page_size) {
         // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
         //           << std::dec << std::endl;
+        this->madv_populate_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_POPULATE_WRITE) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE_WRITE)");
         }
+        this->madv_populate_latencies.finish_event();
     }
 
     void MemoryProgrammer::reclaim_pages(std::uintptr_t page_address, std::size_t page_size) {
         // std::cerr << "Reclaiming from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
         //           << std::dec << std::endl;
+        this->madv_reclaim_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, 24) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_RECLAIM)");
         }
+        this->madv_reclaim_latencies.finish_event();
     }
 
     void merge_pages(const std::set<std::uintptr_t>& pages, std::vector<struct iovec>& iovecs) {
@@ -284,8 +294,8 @@ namespace osprey::memprog {
                                                  std::size_t prefetch_batch_size, bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), key_page_address(UINTPTR_MAX),
-          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(1), prefault_page_set_index(3),
-          prefetch_page_set_index(7), operate_page_sets(8, {0, {}}) {
+          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(26), prefault_page_set_index(28),
+          prefetch_page_set_index(31), operate_page_sets(32, {0, {}}) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -354,14 +364,14 @@ namespace osprey::memprog {
         return;
     }
 
-    void Buffered3POProgrammer::process_prefetch_page_set(std::map<std::string, std::any> args) const {
+    void Buffered3POProgrammer::process_prefetch_page_set(std::map<std::string, std::any> args) {
         {
             if (std::any_cast<bool>(args.at("first_access"))) {
                 for (std::size_t i = this->prefault_page_set_index; i < this->prefetch_page_set_index; i++) {
                     std::vector<struct iovec> iovecs;
                     merge_pages(this->operate_page_sets[i].second, iovecs);
                     for (struct iovec& iov : iovecs) {
-                        MemoryProgrammer::prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+                        this->prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
                     }
                 }
             }
@@ -370,11 +380,11 @@ namespace osprey::memprog {
         std::vector<struct iovec> iovecs;
         merge_pages(this->prefetch_page_set().second, iovecs);
         for (struct iovec& iov : iovecs) {
-            MemoryProgrammer::prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+            this->prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
     }
 
-    void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) const {
+    void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) {
         std::vector<struct iovec> iovecs;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set = this->prefault_page_set();
         std::uintptr_t page_access = std::any_cast<std::uintptr_t>(args.at("page_access"));
@@ -384,12 +394,12 @@ namespace osprey::memprog {
         {
             lib::ContentObliviousFaultWatcherPause pause;
             for (struct iovec& iov : iovecs) {
-                MemoryProgrammer::prefault_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+                this->prefault_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
             }
         }
     }
 
-    void Buffered3POProgrammer::process_clean_page_set(std::map<std::string, std::any> args) const {
+    void Buffered3POProgrammer::process_clean_page_set(std::map<std::string, std::any> args) {
         if (get_rss_kb() < 2097152 - 131072) {
             return;
         }
@@ -400,15 +410,12 @@ namespace osprey::memprog {
                             std::inserter(page_set.second, page_set.second.begin()));
         merge_pages(page_set.second, iovecs);
         for (struct iovec& iov : iovecs) {
-            MemoryProgrammer::clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+            this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
         return;
     }
 
-    void Buffered3POProgrammer::process_reclaim_page_set(std::map<std::string, std::any> args) const {
-        if (get_rss_kb() < 2097152 - 131072) {
-            return;
-        }
+    void Buffered3POProgrammer::process_reclaim_page_set(std::map<std::string, std::any> args) {
         std::vector<struct iovec> iovecs;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set;
         std::set_difference(this->reclaim_page_set().second.begin(), this->reclaim_page_set().second.end(),
@@ -416,7 +423,7 @@ namespace osprey::memprog {
                             std::inserter(page_set.second, page_set.second.begin()));
         merge_pages(page_set.second, iovecs);
         for (struct iovec& iov : iovecs) {
-            MemoryProgrammer::reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+            this->reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
         return;
     }

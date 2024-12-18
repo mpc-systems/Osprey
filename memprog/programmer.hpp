@@ -51,16 +51,21 @@ namespace osprey::memprog {
     protected:
         bool is_mapped(std::uintptr_t address);
 
-        static void prefetch_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
-        static void prefault_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
-        static void reclaim_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
-        static void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        void prefetch_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        void prefault_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        void reclaim_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
         util::DisjointLatencyStreamStats is_mapped_latencies;
         util::DisjointLatencyStreamStats clean_latencies;
         util::DisjointLatencyStreamStats reclaim_latencies;
         util::DisjointLatencyStreamStats prefetch_latencies;
         util::DisjointLatencyStreamStats prefault_latencies;
+
+        util::DisjointLatencyStreamStats madv_willneed_latencies;
+        util::DisjointLatencyStreamStats madv_populate_latencies;
+        util::DisjointLatencyStreamStats madv_pageout_latencies;
+        util::DisjointLatencyStreamStats madv_reclaim_latencies;
 
     private:
         int target_fd;
@@ -152,10 +157,10 @@ namespace osprey::memprog {
             return this->operate_page_sets[this->reclaim_page_set_index];
         }
 
-        void process_prefetch_page_set(std::map<std::string, std::any> args) const;
-        void process_prefault_page_set(std::map<std::string, std::any> args) const;
-        void process_clean_page_set(std::map<std::string, std::any> args) const;
-        void process_reclaim_page_set(std::map<std::string, std::any> args) const;
+        void process_prefetch_page_set(std::map<std::string, std::any> args);
+        void process_prefault_page_set(std::map<std::string, std::any> args);
+        void process_clean_page_set(std::map<std::string, std::any> args);
+        void process_reclaim_page_set(std::map<std::string, std::any> args);
 
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> get_unmap_page_address();
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> generate_page_set();
