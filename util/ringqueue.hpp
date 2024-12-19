@@ -42,6 +42,10 @@ namespace osprey::util {
             return this->data_[(this->index_ + index) % this->capacity_];
         }
 
+        std::size_t capacity() const {
+            return this->capacity_;
+        }
+
     private:
         std::size_t capacity_;
         std::size_t index_;

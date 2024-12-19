@@ -67,6 +67,8 @@ namespace osprey::memprog {
         util::DisjointLatencyStreamStats madv_pageout_latencies;
         util::DisjointLatencyStreamStats madv_reclaim_latencies;
 
+        util::DisjointLatencyStreamStats update_page_set_latencies;
+
     private:
         int target_fd;
         int pagemap_fd;

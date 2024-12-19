@@ -53,7 +53,8 @@ namespace osprey::memprog {
           reclaim_latencies("reclaim", print_stats), prefetch_latencies("prefetch", print_stats),
           prefault_latencies("prefault", print_stats), madv_willneed_latencies("madv_willneed", print_stats),
           madv_populate_latencies("madv_populate", print_stats), madv_pageout_latencies("madv_pageout", print_stats),
-          madv_reclaim_latencies("madv_reclaim", print_stats) {
+          madv_reclaim_latencies("madv_reclaim", print_stats),
+          update_page_set_latencies("update_page_set", print_stats) {
         if (target_pid <= 0) {
             this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
             if (this->pagemap_fd == -1) {
@@ -294,8 +295,8 @@ namespace osprey::memprog {
                                                  std::size_t prefetch_batch_size, bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), key_page_address(UINTPTR_MAX),
-          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(26), prefault_page_set_index(28),
-          prefetch_page_set_index(31), operate_page_sets(32, {0, {}}) {
+          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(63), prefault_page_set_index(95),
+          prefetch_page_set_index(127), operate_page_sets(128, {0, {}}) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -400,7 +401,7 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_clean_page_set(std::map<std::string, std::any> args) {
-        if (get_rss_kb() < 2097152 - 131072) {
+        if (get_rss_kb() < 2097152 - (lib::page_size * this->batch_size * this->operate_page_sets.capacity() / 1024)) {
             return;
         }
         std::vector<struct iovec> iovecs;
@@ -431,7 +432,9 @@ namespace osprey::memprog {
     void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
         if (this->key_page_address == UINTPTR_MAX || this->key_page_address == page_access) {
             bool first_access = this->key_page_address == UINTPTR_MAX;
+            this->update_page_set_latencies.start_event();
             this->update_operate_page_sets();
+            this->update_page_set_latencies.finish_event();
 
             this->prefetch_latencies.start_event();
             this->process_prefetch_page_set({{"first_access", first_access}});
