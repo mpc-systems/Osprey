@@ -117,7 +117,6 @@ namespace osprey::memprog {
                 continue_info.mode = 0;
 
                 this->continue_uffd_latencies.start_event();
-				std::cerr << "UFFDIO_CONTINUE 0x" << std::hex << msg.arg.pagefault.address << std::dec << std::endl;
                 if (ioctl(this->fault_fd, UFFDIO_CONTINUE, &continue_info) == -1) {
                     if (errno == ESRCH) {
                         /* Process exited. */
@@ -134,7 +133,6 @@ namespace osprey::memprog {
                 zeropage_info.mode = 0;
 
                 this->zeropage_uffd_latencies.start_event();
-				std::cerr << "UFFDIO_ZEROPAGE 0x" << std::hex << msg.arg.pagefault.address << std::dec << std::endl;
                 if (ioctl(this->fault_fd, UFFDIO_ZEROPAGE, &zeropage_info) == -1) {
                     if (errno == ESRCH) {
                         /* Process exited. */
