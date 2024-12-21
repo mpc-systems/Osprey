@@ -295,8 +295,8 @@ namespace osprey::memprog {
                                                  std::size_t prefetch_batch_size, bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), key_page_address(UINTPTR_MAX),
-          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(63), prefault_page_set_index(95),
-          prefetch_page_set_index(127), operate_page_sets(128, {0, {}}) {
+          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(127), prefault_page_set_index(191),
+          prefetch_page_set_index(255), operate_page_sets(256, {0, {}}) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -361,6 +361,13 @@ namespace osprey::memprog {
         } while (this->prefault_page_set().first == 0);
 
         this->key_page_address = this->prefault_page_set().first;
+        // if (this->is_mapped(this->key_page_address)) {
+        //     this->clean_pages(this->key_page_address, lib::page_size);
+        // }
+        // std::cerr << "key page address 0x" << std::hex << this->key_page_address << std::dec << " is mapped " <<
+        // this->is_mapped(this->key_page_address) << std::endl; std::cerr << "prev key page address 0x" << std::hex <<
+        // this->operate_page_sets[this->prefault_page_set_index - 1].first << " next key page address 0x" <<
+        // this->operate_page_sets[this->prefault_page_set_index + 1].first << std::dec << std::endl;
 
         return;
     }
@@ -430,6 +437,8 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
+        // std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x" <<
+        // this->key_page_address << std::dec << std::endl;
         if (this->key_page_address == UINTPTR_MAX || this->key_page_address == page_access) {
             bool first_access = this->key_page_address == UINTPTR_MAX;
             this->update_page_set_latencies.start_event();

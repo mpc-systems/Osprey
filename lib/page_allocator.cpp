@@ -133,7 +133,7 @@ namespace osprey::lib {
              */
             this->memory_region = mmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
                                        content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
-                                       MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
+                                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
             if (this->memory_region == MAP_FAILED) {
                 osprey_fail_perror("mmap");
             }

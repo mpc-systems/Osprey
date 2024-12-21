@@ -49,7 +49,7 @@ namespace osprey::memprog {
 
         struct uffdio_api api_info;
         api_info.api = UFFD_API;
-        api_info.features = UFFD_FEATURE_MISSING_SHMEM | UFFD_FEATURE_MINOR_SHMEM;
+        api_info.features = 0;
         if (ioctl(this->fault_fd, UFFDIO_API, &api_info) != 0) {
             close(this->fault_fd);
             throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_API)");
@@ -117,6 +117,7 @@ namespace osprey::memprog {
                 continue_info.mode = 0;
 
                 this->continue_uffd_latencies.start_event();
+				std::cerr << "UFFDIO_CONTINUE 0x" << std::hex << msg.arg.pagefault.address << std::dec << std::endl;
                 if (ioctl(this->fault_fd, UFFDIO_CONTINUE, &continue_info) == -1) {
                     if (errno == ESRCH) {
                         /* Process exited. */
@@ -133,6 +134,7 @@ namespace osprey::memprog {
                 zeropage_info.mode = 0;
 
                 this->zeropage_uffd_latencies.start_event();
+				std::cerr << "UFFDIO_ZEROPAGE 0x" << std::hex << msg.arg.pagefault.address << std::dec << std::endl;
                 if (ioctl(this->fault_fd, UFFDIO_ZEROPAGE, &zeropage_info) == -1) {
                     if (errno == ESRCH) {
                         /* Process exited. */
