@@ -46,9 +46,62 @@
 #include "util/address.hpp"
 
 static constexpr const bool debug = false;
-static constexpr const std::uintptr_t invalid_page_address = std::numeric_limits<std::uintptr_t>::max();
 
 namespace osprey::memprog {
+
+    static constexpr const std::uintptr_t uintptr_unit = 1;
+
+    static constexpr const std::uintptr_t invalid_page_address = uintptr_unit << 63;
+    static constexpr const std::uintptr_t initial_page_address = uintptr_unit << 62;
+    static constexpr const std::uintptr_t skipped_page_address = uintptr_unit << 61;
+    static constexpr const std::uintptr_t exiting_page_address = uintptr_unit << 60;
+
+    static constexpr const std::uintptr_t prefetched_page_address = uintptr_unit << 0;
+
+    inline std::uintptr_t get_page_address(std::uintptr_t page_address) {
+        return page_address & lib::page_base_mask & ((uintptr_unit << 48) - 1);
+    }
+
+    inline bool is_invalid_page_address(std::uintptr_t page_address) {
+        return page_address & invalid_page_address;
+    }
+
+    inline void mark_invalid_page_address(std::uintptr_t& page_address) {
+        page_address |= invalid_page_address;
+    }
+
+    inline bool is_initial_page_address(std::uintptr_t page_address) {
+        return page_address & initial_page_address;
+    }
+
+    inline void mark_initial_page_address(std::uintptr_t& page_address) {
+        page_address |= initial_page_address;
+    }
+
+    inline bool is_skipped_page_address(std::uintptr_t page_address) {
+        return page_address & skipped_page_address;
+    }
+
+    inline void mark_skipped_page_address(std::uintptr_t& page_address) {
+        page_address |= skipped_page_address;
+    }
+
+    inline bool is_exiting_page_address(std::uintptr_t page_address) {
+        return page_address & exiting_page_address;
+    }
+
+    inline void mark_exiting_page_address(std::uintptr_t& page_address) {
+        page_address |= exiting_page_address;
+    }
+
+    inline bool is_prefetched_page_address(std::uintptr_t page_address) {
+        return page_address & prefetched_page_address;
+    }
+
+    inline void mark_prefetched_page_address(std::uintptr_t& page_address) {
+        page_address |= prefetched_page_address;
+    }
+
     MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
         : is_mapped_latencies("is_mapped", print_stats), clean_latencies("clean", print_stats),
           reclaim_latencies("reclaim", print_stats), prefetch_latencies("prefetch", print_stats),
@@ -294,9 +347,10 @@ namespace osprey::memprog {
     Buffered3POProgrammer::Buffered3POProgrammer(pid_t target_pid, int trace_fd, std::size_t num_lookahead_accesses,
                                                  std::size_t prefetch_batch_size, bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
-          lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), key_page_address(invalid_page_address),
-          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(3), prefault_page_set_index(11),
-          prefetch_page_set_index(15), operate_page_sets(16, {invalid_page_address, {}}) {
+          lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size),
+          key_page_address(invalid_page_address | initial_page_address), programming_complete(false),
+          reclaim_page_set_index(0), clean_page_set_index(3), prefault_page_set_index(11), prefetch_page_set_index(15),
+          operate_page_sets(16, {invalid_page_address | initial_page_address, {}}) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -317,15 +371,6 @@ namespace osprey::memprog {
         return std::numeric_limits<std::size_t>::max();
     }
 
-    bool
-    Buffered3POProgrammer::invalid_page_set(const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set) const {
-        return page_set.first == invalid_page_address;
-    }
-
-    void Buffered3POProgrammer::invalidate_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set) {
-        page_set.first = invalid_page_address;
-    }
-
     std::pair<std::uintptr_t, std::set<std::uintptr_t>> Buffered3POProgrammer::get_unmap_page_address() {
         std::set<std::uintptr_t> mapped_page_set;
         uintptr_t page_address = invalid_page_address;
@@ -334,12 +379,15 @@ namespace osprey::memprog {
             while (this->buffer.get_space_occupied() == 0) {
                 if (this->buffer_trace()) {
                     this->programming_complete = true;
+                    mark_invalid_page_address(page_address);
+                    mark_exiting_page_address(page_address);
                     goto out;
                 }
             }
             page_address = *this->buffer.start_read_unchecked();
             this->buffer.finish_read();
             if (page_address == 0) {
+                mark_invalid_page_address(page_address);
                 continue;
             }
 
@@ -359,12 +407,17 @@ namespace osprey::memprog {
             while (this->buffer.get_space_occupied() == 0) {
                 if (this->buffer_trace()) {
                     this->programming_complete = true;
+                    mark_exiting_page_address(page_address);
                     goto out;
                 }
             }
 
             page_address = *this->buffer.start_read_unchecked();
             this->buffer.finish_read();
+            if (page_address == 0) {
+                mark_invalid_page_address(page_address);
+                continue;
+            }
             page_set.insert(page_address);
         }
     out:
@@ -378,7 +431,9 @@ namespace osprey::memprog {
         do {
             this->operate_page_sets.push(std::move(this->generate_page_set()));
             num_batches += 1;
-        } while (this->prefault_page_set().first == invalid_page_address);
+        } while (is_invalid_page_address(this->prefault_page_set().first) &&
+                 (is_initial_page_address(this->prefault_page_set().first) ||
+                  is_skipped_page_address(this->prefault_page_set().first)));
 
         this->key_page_address = this->prefault_page_set().first;
         // if (this->is_mapped(this->key_page_address)) {
@@ -470,7 +525,7 @@ namespace osprey::memprog {
         // 	this->invalidate_page_set(this->operate_page_sets[invalidate_page_set_index]);
         // }
 
-        if (this->key_page_address == invalid_page_address || this->key_page_address == page_access) {
+        if (is_initial_page_address(this->key_page_address) || this->key_page_address == page_access) {
             this->update_page_set_latencies.start_event();
             std::size_t num_batches = this->update_operate_page_sets();
             this->update_page_set_latencies.finish_event();
