@@ -115,63 +115,64 @@ namespace osprey::memprog {
         std::size_t lookahead;
         std::size_t batch_size;
 
-        std::uintptr_t key_page_address;
+        util::PageAddress key_page_address;
 
         /* If true, done processing the entire trace. */
         bool programming_complete;
 
-        util::RingQueue<std::pair<std::uintptr_t, std::set<std::uintptr_t>>> operate_page_sets;
+        util::RingQueue<std::pair<util::PageAddress, std::set<util::PageAddress>>> operate_page_sets;
 
         const std::size_t reclaim_page_set_index;
         const std::size_t clean_page_set_index;
         const std::size_t prefault_page_set_index;
         const std::size_t prefetch_page_set_index;
 
-        inline std::pair<std::uintptr_t, std::set<std::uintptr_t>>& prefetch_page_set() {
+        inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() {
             return this->operate_page_sets[this->prefetch_page_set_index];
         }
 
-        inline std::pair<std::uintptr_t, std::set<std::uintptr_t>>& prefault_page_set() {
+        inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() {
             return this->operate_page_sets[this->prefault_page_set_index];
         }
 
-        inline std::pair<std::uintptr_t, std::set<std::uintptr_t>>& clean_page_set() {
+        inline std::pair<util::PageAddress, std::set<util::PageAddress>>& clean_page_set() {
             return this->operate_page_sets[this->clean_page_set_index];
         }
 
-        inline std::pair<std::uintptr_t, std::set<std::uintptr_t>>& reclaim_page_set() {
+        inline std::pair<util::PageAddress, std::set<util::PageAddress>>& reclaim_page_set() {
             return this->operate_page_sets[this->reclaim_page_set_index];
         }
 
-        inline const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& prefetch_page_set() const {
+        inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() const {
             return this->operate_page_sets[this->prefetch_page_set_index];
         }
 
-        inline const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& prefault_page_set() const {
+        inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() const {
             return this->operate_page_sets[this->prefault_page_set_index];
         }
 
-        inline const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& clean_page_set() const {
+        inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& clean_page_set() const {
             return this->operate_page_sets[this->clean_page_set_index];
         }
 
-        inline const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& reclaim_page_set() const {
+        inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& reclaim_page_set() const {
             return this->operate_page_sets[this->reclaim_page_set_index];
         }
 
-        std::size_t is_future_key_page_address(std::uintptr_t page_access) const;
-        std::size_t is_prefaulted_uncleaned_page_address(std::uintptr_t page_access, std::size_t page_set_index) const;
+        std::size_t is_future_key_page_address(util::PageAddress page_access) const;
+        std::size_t is_prefaulted_uncleaned_page_address(util::PageAddress page_access,
+                                                         std::size_t page_set_index) const;
 
-        bool invalid_page_set(const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set) const;
-        void invalidate_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set);
+        bool invalid_page_set(const std::pair<util::PageAddress, std::set<util::PageAddress>>& page_set) const;
+        void invalidate_page_set(std::pair<util::PageAddress, std::set<util::PageAddress>>& page_set);
 
         void process_prefetch_page_set(std::map<std::string, std::any> args);
         void process_prefault_page_set(std::map<std::string, std::any> args);
         void process_clean_page_set(std::map<std::string, std::any> args);
         void process_reclaim_page_set(std::map<std::string, std::any> args);
 
-        std::pair<std::uintptr_t, std::set<std::uintptr_t>> get_unmap_page_address();
-        std::pair<std::uintptr_t, std::set<std::uintptr_t>> generate_page_set();
+        std::pair<util::PageAddress, std::set<util::PageAddress>> get_unmap_page_address();
+        std::pair<util::PageAddress, std::set<util::PageAddress>> generate_page_set();
         std::size_t update_operate_page_sets();
     };
 }

@@ -28,6 +28,8 @@
 #include <tuple>
 #include <vector>
 
+#include "lib/page.hpp"
+
 namespace osprey::util {
     class AddressVectorizer {
     public:
@@ -45,6 +47,94 @@ namespace osprey::util {
 
     private:
         std::vector<struct iovec> vectorized;
+    };
+
+    class PageAddress {
+    public:
+        PageAddress() = delete;
+
+        PageAddress(std::uintptr_t page_address) : page_address_(page_address) {
+        }
+
+        static PageAddress make_invalid_page_address() {
+            return PageAddress(invalid_page_address);
+        }
+
+        static PageAddress make_initial_page_address() {
+            return PageAddress(initial_page_address | invalid_page_address);
+        }
+
+        static PageAddress make_skipped_page_address() {
+            return PageAddress(skipped_page_address | invalid_page_address);
+        }
+
+        static PageAddress make_exiting_page_address() {
+            return PageAddress(exiting_page_address | invalid_page_address);
+        }
+
+        operator std::uintptr_t() const {
+            return this->get_page_address();
+        }
+
+        inline bool operator==(const PageAddress& other) const {
+            return static_cast<std::uintptr_t>(*this) == static_cast<std::uintptr_t>(other);
+        }
+
+        inline bool is_invalid_page_address() const {
+            return this->page_address_ & invalid_page_address;
+        }
+
+        inline void mark_invalid_page_address() {
+            this->page_address_ |= invalid_page_address;
+        }
+
+        inline bool is_initial_page_address() const {
+            return this->page_address_ & initial_page_address;
+        }
+
+        inline void mark_initial_page_address() {
+            this->page_address_ |= initial_page_address;
+        }
+
+        inline bool is_skipped_page_address() const {
+            return this->page_address_ & skipped_page_address;
+        }
+
+        inline void mark_skipped_page_address() {
+            this->page_address_ |= skipped_page_address;
+        }
+
+        inline bool is_exiting_page_address() const {
+            return this->page_address_ & exiting_page_address;
+        }
+
+        inline void mark_exiting_page_address() {
+            this->page_address_ |= exiting_page_address;
+        }
+
+        inline bool is_prefetched_page_address() const {
+            return this->page_address_ & prefetched_page_address;
+        }
+
+        inline void mark_prefetched_page_address() {
+            this->page_address_ |= prefetched_page_address;
+        }
+
+    private:
+        static constexpr const std::uintptr_t uintptr_unit = 1;
+
+        static constexpr const std::uintptr_t invalid_page_address = uintptr_unit << 63;
+        static constexpr const std::uintptr_t initial_page_address = uintptr_unit << 62;
+        static constexpr const std::uintptr_t skipped_page_address = uintptr_unit << 61;
+        static constexpr const std::uintptr_t exiting_page_address = uintptr_unit << 60;
+
+        static constexpr const std::uintptr_t prefetched_page_address = uintptr_unit << 0;
+
+        std::uintptr_t get_page_address() const {
+            return this->page_address_ & lib::page_base_mask & ((uintptr_unit << 48) - 1);
+        }
+
+        std::uintptr_t page_address_;
     };
 }
 
