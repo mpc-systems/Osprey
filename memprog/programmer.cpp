@@ -139,7 +139,7 @@ namespace osprey::memprog {
         // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
         //           << std::dec << std::endl;
         this->madv_populate_latencies.start_event();
-        if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_POPULATE_WRITE) != 0) {
+        if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_POPULATE_READ) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE_WRITE)");
         }
         this->madv_populate_latencies.finish_event();
@@ -295,8 +295,8 @@ namespace osprey::memprog {
                                                  std::size_t prefetch_batch_size, bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size), key_page_address(UINTPTR_MAX),
-          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(127), prefault_page_set_index(191),
-          prefetch_page_set_index(255), operate_page_sets(256, {0, {}}) {
+          programming_complete(false), reclaim_page_set_index(0), clean_page_set_index(7), prefault_page_set_index(11),
+          prefetch_page_set_index(15), operate_page_sets(16, {0, {}}) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
