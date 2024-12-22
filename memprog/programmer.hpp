@@ -160,6 +160,7 @@ namespace osprey::memprog {
         }
 
         std::size_t is_future_key_page_address(std::uintptr_t page_access) const;
+        std::size_t is_prefaulted_uncleaned_page_address(std::uintptr_t page_access, std::size_t page_set_index) const;
 
         bool invalid_page_set(const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set) const;
         void invalidate_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set);

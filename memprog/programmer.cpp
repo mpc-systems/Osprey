@@ -372,6 +372,21 @@ namespace osprey::memprog {
         return std::numeric_limits<std::size_t>::max();
     }
 
+    std::size_t Buffered3POProgrammer::is_prefaulted_uncleaned_page_address(std::uintptr_t page_access,
+                                                                            std::size_t page_set_index) const {
+        std::size_t prefaulted_uncleaned_page_set_num = this->prefault_page_set_index - this->clean_page_set_index;
+        if (page_set_index < prefaulted_uncleaned_page_set_num || page_set_index > this->operate_page_sets.capacity()) {
+            return std::numeric_limits<std::size_t>::max();
+        }
+        for (std::size_t i = page_set_index - prefaulted_uncleaned_page_set_num; i < page_set_index; i++) {
+            if (this->operate_page_sets[i].second.find(get_page_address(page_access)) !=
+                this->operate_page_sets[i].second.end()) {
+                return i;
+            }
+        }
+        return std::numeric_limits<std::size_t>::max();
+    }
+
     std::pair<std::uintptr_t, std::set<std::uintptr_t>> Buffered3POProgrammer::get_unmap_page_address() {
         std::set<std::uintptr_t> mapped_page_set;
         uintptr_t page_address = invalid_page_address;
@@ -391,10 +406,15 @@ namespace osprey::memprog {
                 mark_invalid_page_address(page_address);
                 continue;
             }
+            if (this->is_prefaulted_uncleaned_page_address(page_address, this->operate_page_sets.capacity()) !=
+                std::numeric_limits<std::size_t>::max()) {
+                mark_invalid_page_address(page_address);
+                continue;
+            }
 
             mapped_page_set.insert(page_address);
             this->clean_pages(page_address, lib::page_size);
-        } while (this->is_mapped(page_address));
+        } while (is_invalid_page_address(page_address) || this->is_mapped(page_address));
 
     out:
         mapped_page_set.erase(page_address);
