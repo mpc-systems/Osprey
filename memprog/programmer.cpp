@@ -169,8 +169,9 @@ namespace osprey::memprog {
     }
 
     void MemoryProgrammer::clean_pages(std::uintptr_t page_address, std::size_t page_size) {
-        std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size << std::dec
-                  << std::endl;
+        // std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
+        // std::dec
+        //           << std::endl;
         this->madv_pageout_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_PAGEOUT) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
@@ -179,8 +180,8 @@ namespace osprey::memprog {
     }
 
     void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t page_size) {
-        std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
-                  << std::dec << std::endl;
+        // std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+        //           << std::dec << std::endl;
         this->madv_willneed_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_WILLNEED) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
@@ -189,8 +190,8 @@ namespace osprey::memprog {
     }
 
     void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t page_size) {
-        std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
-                  << std::dec << std::endl;
+        // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+        //           << std::dec << std::endl;
         this->madv_populate_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_POPULATE_READ) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE_WRITE)");
@@ -199,8 +200,8 @@ namespace osprey::memprog {
     }
 
     void MemoryProgrammer::reclaim_pages(std::uintptr_t page_address, std::size_t page_size) {
-        std::cerr << "Reclaiming from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
-                  << std::dec << std::endl;
+        // std::cerr << "Reclaiming from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+        //           << std::dec << std::endl;
         this->madv_reclaim_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, 24) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_RECLAIM)");
@@ -436,6 +437,7 @@ namespace osprey::memprog {
                   is_skipped_page_address(this->prefault_page_set().first)));
 
         this->key_page_address = get_page_address(this->prefault_page_set().first);
+        // std::cerr << "key page address 0x" << std::hex << this->key_page_address << std::dec << std::endl;
         // if (this->is_mapped(this->key_page_address)) {
         //     this->clean_pages(this->key_page_address, lib::page_size);
         // }
@@ -527,6 +529,7 @@ namespace osprey::memprog {
 
         std::size_t mark_skipped_page_set_index = this->is_future_key_page_address(page_access);
         if (mark_skipped_page_set_index != std::numeric_limits<std::size_t>::max()) {
+            mark_invalid_page_address(this->operate_page_sets[mark_skipped_page_set_index].first);
             mark_skipped_page_address(this->operate_page_sets[mark_skipped_page_set_index].first);
         }
 
