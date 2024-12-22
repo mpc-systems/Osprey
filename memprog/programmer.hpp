@@ -159,6 +159,9 @@ namespace osprey::memprog {
             return this->operate_page_sets[this->reclaim_page_set_index];
         }
 
+        bool invalid_page_set(const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set) const;
+        void invalidate_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set);
+
         void process_prefetch_page_set(std::map<std::string, std::any> args);
         void process_prefault_page_set(std::map<std::string, std::any> args);
         void process_clean_page_set(std::map<std::string, std::any> args);

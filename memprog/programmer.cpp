@@ -308,6 +308,15 @@ namespace osprey::memprog {
         }
     }
 
+    bool
+    Buffered3POProgrammer::invalid_page_set(const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set) const {
+        return page_set.first == invalid_page_address;
+    }
+
+    void Buffered3POProgrammer::invalidate_page_set(std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set) {
+        page_set.first = invalid_page_address;
+    }
+
     std::pair<std::uintptr_t, std::set<std::uintptr_t>> Buffered3POProgrammer::get_unmap_page_address() {
         std::set<std::uintptr_t> mapped_page_set;
         uintptr_t page_address = invalid_page_address;
@@ -379,6 +388,9 @@ namespace osprey::memprog {
         std::size_t prefetch_start_index =
             (this->prefetch_page_set_index > num_batches) ? this->prefetch_page_set_index - num_batches : 0;
         for (std::size_t i = prefetch_start_index; i < this->prefetch_page_set_index; i++) {
+            if (this->invalid_page_set(this->operate_page_sets[i])) {
+                continue;
+            }
             std::vector<struct iovec> iovecs;
             merge_pages(this->operate_page_sets[i].second, iovecs);
             for (struct iovec& iov : iovecs) {
@@ -388,6 +400,9 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) {
+        if (this->invalid_page_set(this->prefault_page_set())) {
+            return;
+        }
         std::vector<struct iovec> iovecs;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set = this->prefault_page_set();
         std::uintptr_t page_access = std::any_cast<std::uintptr_t>(args.at("page_access"));
@@ -406,6 +421,9 @@ namespace osprey::memprog {
         if (get_rss_kb() < 2097152 - (lib::page_size * this->batch_size * this->operate_page_sets.capacity() / 1024)) {
             return;
         }
+        if (this->invalid_page_set(this->clean_page_set())) {
+            return;
+        }
         std::vector<struct iovec> iovecs;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set;
         std::set_difference(this->clean_page_set().second.begin(), this->clean_page_set().second.end(),
@@ -419,6 +437,9 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_reclaim_page_set(std::map<std::string, std::any> args) {
+        if (this->invalid_page_set(this->reclaim_page_set())) {
+            return;
+        }
         std::vector<struct iovec> iovecs;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set;
         std::set_difference(this->reclaim_page_set().second.begin(), this->reclaim_page_set().second.end(),
