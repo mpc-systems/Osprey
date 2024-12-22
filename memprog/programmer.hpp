@@ -166,7 +166,7 @@ namespace osprey::memprog {
 
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> get_unmap_page_address();
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> generate_page_set();
-        void update_operate_page_sets();
+        std::size_t update_operate_page_sets();
     };
 }
 
