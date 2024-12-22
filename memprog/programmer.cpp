@@ -308,6 +308,15 @@ namespace osprey::memprog {
         }
     }
 
+    std::size_t Buffered3POProgrammer::is_future_key_page_address(std::uintptr_t page_access) const {
+        for (std::size_t i = this->prefault_page_set_index; i < this->operate_page_sets.capacity(); i++) {
+            if (this->operate_page_sets[i].first == page_access) {
+                return i;
+            }
+        }
+        return std::numeric_limits<std::size_t>::max();
+    }
+
     bool
     Buffered3POProgrammer::invalid_page_set(const std::pair<std::uintptr_t, std::set<std::uintptr_t>>& page_set) const {
         return page_set.first == invalid_page_address;
@@ -388,9 +397,9 @@ namespace osprey::memprog {
         std::size_t prefetch_start_index =
             (this->prefetch_page_set_index > num_batches) ? this->prefetch_page_set_index - num_batches : 0;
         for (std::size_t i = prefetch_start_index; i < this->prefetch_page_set_index; i++) {
-            if (this->invalid_page_set(this->operate_page_sets[i])) {
-                continue;
-            }
+            // if (this->invalid_page_set(this->operate_page_sets[i])) {
+            //     continue;
+            // }
             std::vector<struct iovec> iovecs;
             merge_pages(this->operate_page_sets[i].second, iovecs);
             for (struct iovec& iov : iovecs) {
@@ -400,9 +409,9 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) {
-        if (this->invalid_page_set(this->prefault_page_set())) {
-            return;
-        }
+        // if (this->invalid_page_set(this->prefault_page_set())) {
+        // 	return;
+        // }
         std::vector<struct iovec> iovecs;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set = this->prefault_page_set();
         std::uintptr_t page_access = std::any_cast<std::uintptr_t>(args.at("page_access"));
@@ -421,9 +430,9 @@ namespace osprey::memprog {
         if (get_rss_kb() < 2097152 - (lib::page_size * this->batch_size * this->operate_page_sets.capacity() / 1024)) {
             return;
         }
-        if (this->invalid_page_set(this->clean_page_set())) {
-            return;
-        }
+        // if (this->invalid_page_set(this->clean_page_set())) {
+        //     return;
+        // }
         std::vector<struct iovec> iovecs;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set;
         std::set_difference(this->clean_page_set().second.begin(), this->clean_page_set().second.end(),
@@ -437,9 +446,9 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_reclaim_page_set(std::map<std::string, std::any> args) {
-        if (this->invalid_page_set(this->reclaim_page_set())) {
-            return;
-        }
+        // if (this->invalid_page_set(this->reclaim_page_set())) {
+        //     return;
+        // }
         std::vector<struct iovec> iovecs;
         std::pair<std::uintptr_t, std::set<std::uintptr_t>> page_set;
         std::set_difference(this->reclaim_page_set().second.begin(), this->reclaim_page_set().second.end(),
@@ -453,8 +462,14 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
-        std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
-                  << this->key_page_address << std::dec << std::endl;
+        // std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
+        //           << this->key_page_address << std::dec << std::endl;
+
+        std::size_t invalidate_page_set_index = this->is_future_key_page_address(page_access);
+        // if (invalidate_page_set_index != std::numeric_limits<std::size_t>::max()) {
+        // 	this->invalidate_page_set(this->operate_page_sets[invalidate_page_set_index]);
+        // }
+
         if (this->key_page_address == invalid_page_address || this->key_page_address == page_access) {
             this->update_page_set_latencies.start_event();
             std::size_t num_batches = this->update_operate_page_sets();
