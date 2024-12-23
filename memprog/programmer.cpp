@@ -115,45 +115,54 @@ namespace osprey::memprog {
     }
 
     void MemoryProgrammer::clean_pages(std::uintptr_t page_address, std::size_t page_size) {
-        // std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
-        // std::dec
-        //           << std::endl;
+        std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
+        std::dec
+                  << std::endl;
         this->madv_pageout_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_PAGEOUT) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
         }
         this->madv_pageout_latencies.finish_event();
+        std::cerr << "= Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
+        std::dec
+                  << std::endl;
     }
 
     void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t page_size) {
-        // std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
-        //           << std::dec << std::endl;
+        std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+                  << std::dec << std::endl;
         this->madv_willneed_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_WILLNEED) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
         }
         this->madv_willneed_latencies.finish_event();
+        std::cerr << "= Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+                  << std::dec << std::endl;
     }
 
     void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t page_size, bool write) {
-        // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
-        //           << std::dec << " as write " << write << std::endl;
+        std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+                  << std::dec << " as write " << write << std::endl;
         this->madv_populate_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size,
                     (write) ? MADV_POPULATE_WRITE : MADV_POPULATE_READ) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE)");
         }
         this->madv_populate_latencies.finish_event();
+        std::cerr << "= Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+                  << std::dec << " as write " << write << std::endl;
     }
 
     void MemoryProgrammer::reclaim_pages(std::uintptr_t page_address, std::size_t page_size) {
-        // std::cerr << "Reclaiming from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
-        //           << std::dec << std::endl;
+        std::cerr << "Reclaiming from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+                  << std::dec << std::endl;
         this->madv_reclaim_latencies.start_event();
         if (madvise(reinterpret_cast<void*>(page_address), page_size, 24) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_RECLAIM)");
         }
         this->madv_reclaim_latencies.finish_event();
+        std::cerr << "= Reclaiming from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+                  << std::dec << std::endl;
     }
 
     void merge_pages(const std::set<util::PageAddress>& pages, std::vector<struct iovec>& iovecs) {
