@@ -52,7 +52,7 @@ namespace osprey::memprog {
         bool is_mapped(std::uintptr_t address);
 
         void prefetch_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
-        void prefault_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
+        void prefault_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size, bool write = false);
         void reclaim_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
         void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 

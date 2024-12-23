@@ -135,12 +135,13 @@ namespace osprey::memprog {
         this->madv_willneed_latencies.finish_event();
     }
 
-    void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t page_size) {
+    void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t page_size, bool write) {
         // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
-        //           << std::dec << std::endl;
+        //           << std::dec << " as write " << write << std::endl;
         this->madv_populate_latencies.start_event();
-        if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_POPULATE_READ) != 0) {
-            throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE_WRITE)");
+        if (madvise(reinterpret_cast<void*>(page_address), page_size,
+                    (write) ? MADV_POPULATE_WRITE : MADV_POPULATE_READ) != 0) {
+            throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE)");
         }
         this->madv_populate_latencies.finish_event();
     }
@@ -172,6 +173,30 @@ namespace osprey::memprog {
                 iov.iov_len += lib::page_size;
             } else {
                 iovecs.push_back({reinterpret_cast<void*>(static_cast<std::uintptr_t>(*(pages_it))), lib::page_size});
+            }
+        }
+    }
+
+    void merge_pages_rw(const std::set<util::PageAddress>& pages, std::vector<std::pair<bool, struct iovec>>& iovecs) {
+        assert(iovecs.empty());
+        if (pages.empty()) {
+            return;
+        }
+
+        std::set<util::PageAddress>::const_iterator pages_it = pages.begin();
+        iovecs.push_back({pages_it->is_write_page_address(),
+                          {reinterpret_cast<void*>(static_cast<std::uintptr_t>(*(pages_it))), lib::page_size}});
+        ++pages_it;
+
+        for (; pages_it != pages.end(); ++pages_it) {
+            std::pair<bool, struct iovec>& iov = iovecs.back();
+            if (reinterpret_cast<std::uintptr_t>(iov.second.iov_base) + iov.second.iov_len ==
+                    static_cast<std::uintptr_t>(*pages_it) &&
+                iov.first == pages_it->is_write_page_address()) {
+                iov.second.iov_len += lib::page_size;
+            } else {
+                iovecs.push_back({pages_it->is_write_page_address(),
+                                  {reinterpret_cast<void*>(static_cast<std::uintptr_t>(*(pages_it))), lib::page_size}});
             }
         }
     }
@@ -343,7 +368,6 @@ namespace osprey::memprog {
                     this->programming_complete = true;
                     page_address.mark_invalid_page_address();
                     page_address.mark_exiting_page_address();
-                    std::cerr << "Exiting" << std::endl;
                     goto out;
                 }
             }
@@ -404,7 +428,7 @@ namespace osprey::memprog {
                   this->prefault_page_set().first.is_skipped_page_address()));
 
         this->key_page_address = this->prefault_page_set().first;
-        std::cerr << "key page address 0x" << std::hex << this->key_page_address << std::dec << std::endl;
+        // std::cerr << "key page address 0x" << std::hex << this->key_page_address << std::dec << std::endl;
         // if (this->is_mapped(this->key_page_address)) {
         //     this->clean_pages(this->key_page_address, lib::page_size);
         // }
@@ -436,15 +460,16 @@ namespace osprey::memprog {
         std::size_t prefault_start_index =
             (this->prefault_page_set_index > num_batches) ? this->prefault_page_set_index - num_batches : 0;
         for (std::size_t i = prefault_start_index; i < this->prefault_page_set_index; i++) {
-            std::vector<struct iovec> iovecs;
+            std::vector<std::pair<bool, struct iovec>> iovecs;
             std::pair<util::PageAddress, std::set<util::PageAddress>> page_set = this->prefault_page_set();
             page_set.second.erase(page_access);
             page_set.second.erase(page_set.first);
-            merge_pages(page_set.second, iovecs);
+            merge_pages_rw(page_set.second, iovecs);
             {
                 lib::ContentObliviousFaultWatcherPause pause;
-                for (struct iovec& iov : iovecs) {
-                    this->prefault_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+                for (std::pair<bool, struct iovec>& iov : iovecs) {
+                    this->prefault_pages(reinterpret_cast<std::uintptr_t>(iov.second.iov_base), iov.second.iov_len,
+                                         iov.first);
                 }
             }
         }
