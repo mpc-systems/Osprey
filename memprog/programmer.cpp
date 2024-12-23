@@ -331,7 +331,7 @@ namespace osprey::memprog {
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size),
           key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
-          reclaim_page_set_index(16), clean_page_set_index(19), prefault_page_set_index(27),
+          reclaim_page_set_index(15), clean_page_set_index(23), prefault_page_set_index(27),
           prefetch_page_set_index(31), operate_page_sets(32, {util::PageAddress::make_initial_page_address(), {}}) {
     }
 
@@ -345,7 +345,7 @@ namespace osprey::memprog {
     }
 
     std::size_t Buffered3POProgrammer::is_future_key_page_address(util::PageAddress page_access) const {
-        for (std::size_t i = this->prefault_page_set_index; i < this->operate_page_sets.capacity(); i++) {
+        for (std::size_t i = this->prefault_page_set_index + 1; i < this->operate_page_sets.capacity(); i++) {
             if (this->operate_page_sets[i].first == page_access) {
                 return i;
             }
@@ -459,18 +459,25 @@ namespace osprey::memprog {
             for (struct iovec& iov : iovecs) {
                 this->prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
             }
+            if (!this->operate_page_sets[i].first.is_invalid_page_address()) {
+                this->prefetch_pages(static_cast<std::uintptr_t>(this->operate_page_sets[i].first), lib::page_size);
+            }
             this->operate_page_sets[i].first.mark_prefetched_page_address();
         }
     }
 
     void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) {
         std::size_t num_batches = std::any_cast<std::size_t>(args.at("num_batches"));
+        if (num_batches == 0) {
+            return;
+        }
+        num_batches -= 1;
         util::PageAddress page_access = std::any_cast<util::PageAddress>(args.at("page_access"));
         std::size_t prefault_start_index =
             (this->prefault_page_set_index > num_batches) ? this->prefault_page_set_index - num_batches : 0;
-        for (std::size_t i = prefault_start_index; i < this->prefault_page_set_index; i++) {
+        for (std::size_t i = prefault_start_index; i <= this->prefault_page_set_index; i++) {
             std::vector<std::pair<bool, struct iovec>> iovecs;
-            std::pair<util::PageAddress, std::set<util::PageAddress>> page_set = this->prefault_page_set();
+            std::pair<util::PageAddress, std::set<util::PageAddress>> page_set = this->operate_page_sets[i];
             page_set.second.erase(page_access);
             page_set.second.erase(page_set.first);
             merge_pages_rw(page_set.second, iovecs);
@@ -486,17 +493,21 @@ namespace osprey::memprog {
 
     void Buffered3POProgrammer::process_clean_page_set(std::map<std::string, std::any> args) {
         if (get_rss_kb() < 2097152 - (lib::page_size * this->batch_size *
-                                      (this->operate_page_sets.capacity() - this->reclaim_page_set_index) / 1024)) {
+                                      (this->prefetch_page_set_index - this->reclaim_page_set_index) / 1024)) {
             return;
         }
         std::size_t num_batches = std::any_cast<std::size_t>(args.at("num_batches"));
+        if (num_batches == 0) {
+            return;
+        }
+        num_batches -= 1;
         std::size_t clean_start_index =
             (this->clean_page_set_index > num_batches) ? this->clean_page_set_index - num_batches : 0;
-        for (std::size_t i = clean_start_index; i < this->clean_page_set_index; i++) {
+        for (std::size_t i = clean_start_index; i <= this->clean_page_set_index; i++) {
             std::vector<struct iovec> iovecs;
             std::pair<util::PageAddress, std::set<util::PageAddress>> page_set = {
                 util::PageAddress::make_invalid_page_address(), {}};
-            std::set_difference(this->clean_page_set().second.begin(), this->clean_page_set().second.end(),
+            std::set_difference(this->operate_page_sets[i].second.begin(), this->operate_page_sets[i].second.end(),
                                 this->prefault_page_set().second.begin(), this->prefault_page_set().second.end(),
                                 std::inserter(page_set.second, page_set.second.begin()));
             merge_pages(page_set.second, iovecs);
@@ -509,13 +520,17 @@ namespace osprey::memprog {
 
     void Buffered3POProgrammer::process_reclaim_page_set(std::map<std::string, std::any> args) {
         std::size_t num_batches = std::any_cast<std::size_t>(args.at("num_batches"));
+        if (num_batches == 0) {
+            return;
+        }
+        num_batches -= 1;
         std::size_t reclaim_start_index =
             (this->reclaim_page_set_index > num_batches) ? this->reclaim_page_set_index - num_batches : 0;
-        for (std::size_t i = reclaim_start_index; i < this->reclaim_page_set_index; i++) {
+        for (std::size_t i = reclaim_start_index; i <= this->reclaim_page_set_index; i++) {
             std::vector<struct iovec> iovecs;
             std::pair<util::PageAddress, std::set<util::PageAddress>> page_set = {
                 util::PageAddress::make_invalid_page_address(), {}};
-            std::set_difference(this->reclaim_page_set().second.begin(), this->reclaim_page_set().second.end(),
+            std::set_difference(this->operate_page_sets[i].second.begin(), this->operate_page_sets[i].second.end(),
                                 this->prefault_page_set().second.begin(), this->prefault_page_set().second.end(),
                                 std::inserter(page_set.second, page_set.second.begin()));
             merge_pages(page_set.second, iovecs);
@@ -529,12 +544,6 @@ namespace osprey::memprog {
     void Buffered3POProgrammer::handle_access(util::PageAddress page_access) {
         // std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
         //           << this->key_page_address << std::dec << std::endl;
-
-        std::size_t mark_skipped_page_set_index = this->is_future_key_page_address(page_access);
-        if (mark_skipped_page_set_index != std::numeric_limits<std::size_t>::max()) {
-            this->operate_page_sets[mark_skipped_page_set_index].first.mark_invalid_page_address();
-            this->operate_page_sets[mark_skipped_page_set_index].first.mark_skipped_page_address();
-        }
 
         if (this->key_page_address.is_initial_page_address() || this->key_page_address == page_access) {
             this->update_page_set_latencies.start_event();
