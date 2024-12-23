@@ -123,9 +123,8 @@ namespace osprey::memprog {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
         }
         this->madv_pageout_latencies.finish_event();
-        // std::cerr << "= Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
-        // std::dec
-        //           << std::endl;
+        // std::cerr << "= Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+        //           << std::dec << std::endl;
     }
 
     void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t page_size) {
@@ -331,8 +330,8 @@ namespace osprey::memprog {
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
           lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size),
           key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
-          reclaim_page_set_index(15), clean_page_set_index(23), prefault_page_set_index(27),
-          prefetch_page_set_index(31), operate_page_sets(32, {util::PageAddress::make_initial_page_address(), {}}) {
+          reclaim_page_set_index(7), clean_page_set_index(19), prefault_page_set_index(27), prefetch_page_set_index(31),
+          operate_page_sets(32, {util::PageAddress::make_initial_page_address(), {}}) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -514,6 +513,7 @@ namespace osprey::memprog {
             for (struct iovec& iov : iovecs) {
                 this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
             }
+            this->operate_page_sets[i].first.mark_cleaned_page_address();
         }
         return;
     }
@@ -527,6 +527,9 @@ namespace osprey::memprog {
         std::size_t reclaim_start_index =
             (this->reclaim_page_set_index > num_batches) ? this->reclaim_page_set_index - num_batches : 0;
         for (std::size_t i = reclaim_start_index; i <= this->reclaim_page_set_index; i++) {
+            if (!this->operate_page_sets[i].first.is_cleaned_page_address()) {
+                continue;
+            }
             std::vector<struct iovec> iovecs;
             std::pair<util::PageAddress, std::set<util::PageAddress>> page_set = {
                 util::PageAddress::make_invalid_page_address(), {}};
