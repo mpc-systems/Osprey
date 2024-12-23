@@ -107,7 +107,11 @@ namespace osprey::memprog {
             }
 
             this->page_fault_latencies.start_event();
-            next_handler.handle_access(msg.arg.pagefault.address);
+            util::PageAddress page_address(msg.arg.pagefault.address);
+            if (msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_WRITE) {
+                page_address.mark_write_page_address();
+            }
+            next_handler.handle_access(page_address);
             this->page_fault_latencies.finish_event();
 
             if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {

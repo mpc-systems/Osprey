@@ -343,6 +343,7 @@ namespace osprey::memprog {
                     this->programming_complete = true;
                     page_address.mark_invalid_page_address();
                     page_address.mark_exiting_page_address();
+                    std::cerr << "Exiting" << std::endl;
                     goto out;
                 }
             }
@@ -403,7 +404,7 @@ namespace osprey::memprog {
                   this->prefault_page_set().first.is_skipped_page_address()));
 
         this->key_page_address = this->prefault_page_set().first;
-        // std::cerr << "key page address 0x" << std::hex << this->key_page_address << std::dec << std::endl;
+        std::cerr << "key page address 0x" << std::hex << this->key_page_address << std::dec << std::endl;
         // if (this->is_mapped(this->key_page_address)) {
         //     this->clean_pages(this->key_page_address, lib::page_size);
         // }
@@ -431,12 +432,12 @@ namespace osprey::memprog {
 
     void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) {
         std::size_t num_batches = std::any_cast<std::size_t>(args.at("num_batches"));
+        util::PageAddress page_access = std::any_cast<util::PageAddress>(args.at("page_access"));
         std::size_t prefault_start_index =
             (this->prefault_page_set_index > num_batches) ? this->prefault_page_set_index - num_batches : 0;
         for (std::size_t i = prefault_start_index; i < this->prefault_page_set_index; i++) {
             std::vector<struct iovec> iovecs;
             std::pair<util::PageAddress, std::set<util::PageAddress>> page_set = this->prefault_page_set();
-            std::uintptr_t page_access = std::any_cast<std::uintptr_t>(args.at("page_access"));
             page_set.second.erase(page_access);
             page_set.second.erase(page_set.first);
             merge_pages(page_set.second, iovecs);
@@ -491,7 +492,7 @@ namespace osprey::memprog {
         return;
     }
 
-    void Buffered3POProgrammer::handle_access(const std::uintptr_t page_access) {
+    void Buffered3POProgrammer::handle_access(util::PageAddress page_access) {
         // std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
         //           << this->key_page_address << std::dec << std::endl;
 
@@ -501,8 +502,7 @@ namespace osprey::memprog {
             this->operate_page_sets[mark_skipped_page_set_index].first.mark_skipped_page_address();
         }
 
-        if (this->key_page_address.is_initial_page_address() ||
-            static_cast<std::uintptr_t>(this->key_page_address) == page_access) {
+        if (this->key_page_address.is_initial_page_address() || this->key_page_address == page_access) {
             this->update_page_set_latencies.start_event();
             std::size_t num_batches = this->update_operate_page_sets();
             this->update_page_set_latencies.finish_event();

@@ -108,7 +108,7 @@ namespace osprey::memprog {
                               std::size_t prefetch_batch_size, bool print_stats = false);
         virtual ~Buffered3POProgrammer();
 
-        void handle_access(std::uintptr_t page_access) override;
+        void handle_access(util::PageAddress page_access) override;
         void finish() override;
 
     private:

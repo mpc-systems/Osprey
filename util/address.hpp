@@ -80,6 +80,10 @@ namespace osprey::util {
             return static_cast<std::uintptr_t>(*this) == static_cast<std::uintptr_t>(other);
         }
 
+        inline bool operator<(const PageAddress& other) const {
+            return static_cast<std::uintptr_t>(*this) < static_cast<std::uintptr_t>(other);
+        }
+
         inline bool is_invalid_page_address() const {
             return this->page_address_ & invalid_page_address;
         }
@@ -112,6 +116,14 @@ namespace osprey::util {
             this->page_address_ |= exiting_page_address;
         }
 
+        inline bool is_write_page_address() const {
+            return this->page_address_ & write_page_address;
+        }
+
+        inline void mark_write_page_address() {
+            this->page_address_ |= write_page_address;
+        }
+
         inline bool is_prefetched_page_address() const {
             return this->page_address_ & prefetched_page_address;
         }
@@ -128,7 +140,8 @@ namespace osprey::util {
         static constexpr const std::uintptr_t skipped_page_address = uintptr_unit << 61;
         static constexpr const std::uintptr_t exiting_page_address = uintptr_unit << 60;
 
-        static constexpr const std::uintptr_t prefetched_page_address = uintptr_unit << 0;
+        static constexpr const std::uintptr_t write_page_address = uintptr_unit << 0;
+        static constexpr const std::uintptr_t prefetched_page_address = uintptr_unit << 1;
 
         std::uintptr_t get_page_address() const {
             return this->page_address_ & lib::page_base_mask & ((uintptr_unit << 48) - 1);

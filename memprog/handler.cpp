@@ -48,7 +48,7 @@ namespace osprey::memprog {
             } while (bytes_read < sizeof(buffer));
 
             std::uintptr_t* page_access_ptr = reinterpret_cast<std::uintptr_t*>(&buffer[0]);
-            handler.handle_access(*page_access_ptr);
+            handler.handle_access(util::PageAddress(*page_access_ptr));
         }
 
     finished:
@@ -58,7 +58,7 @@ namespace osprey::memprog {
     NoOpSinkHandler::NoOpSinkHandler() {
     }
 
-    void NoOpSinkHandler::handle_access(std::uintptr_t page_access) {
+    void NoOpSinkHandler::handle_access(util::PageAddress page_access) {
         (void) page_access;
     }
 
@@ -69,11 +69,11 @@ namespace osprey::memprog {
         : label(name), next(next_handler) {
     }
 
-    void DebugAccessHandler::handle_access(std::uintptr_t page_access) {
+    void DebugAccessHandler::handle_access(util::PageAddress page_access) {
         boost::io::ios_flags_saver ifs(std::cout);
 
         std::cout << this->label << ": 0x" << std::setfill('0') << std::setw(sizeof(std::uintptr_t) << 1) << std::hex
-                  << page_access << std::endl;
+                  << static_cast<std::uintptr_t>(page_access) << std::endl;
 
         this->next.handle_access(page_access);
     }
@@ -88,7 +88,7 @@ namespace osprey::memprog {
         : fd(output_fd), next(next_handler) {
     }
 
-    void OutputAccessHandler::handle_access(std::uintptr_t page_access) {
+    void OutputAccessHandler::handle_access(util::PageAddress page_access) {
         const char* page_access_bytes = reinterpret_cast<char*>(&page_access);
 
         {
@@ -114,7 +114,7 @@ namespace osprey::memprog {
         : output(output_stream), next(next_handler) {
     }
 
-    void OutputStreamAccessHandler::handle_access(std::uintptr_t page_access) {
+    void OutputStreamAccessHandler::handle_access(util::PageAddress page_access) {
         const char* page_access_bytes = reinterpret_cast<char*>(&page_access);
         this->output.write(page_access_bytes, sizeof(page_access));
         this->next.handle_access(page_access);

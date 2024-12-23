@@ -25,12 +25,14 @@
 #include <ostream>
 #include <string>
 
+#include "util/address.hpp"
+
 namespace osprey::memprog {
     class AccessHandler {
     public:
         virtual ~AccessHandler() {
         }
-        virtual void handle_access(std::uintptr_t page_address) = 0;
+        virtual void handle_access(util::PageAddress page_address) = 0;
         virtual void finish() = 0;
     };
 
@@ -40,7 +42,7 @@ namespace osprey::memprog {
     public:
         NoOpSinkHandler();
 
-        void handle_access(std::uintptr_t page_access) override;
+        void handle_access(util::PageAddress page_access) override;
         void finish() override;
     };
 
@@ -48,7 +50,7 @@ namespace osprey::memprog {
     public:
         DebugAccessHandler(const std::string& name, AccessHandler& next_handler);
 
-        void handle_access(std::uintptr_t page_address) override;
+        void handle_access(util::PageAddress page_address) override;
         void finish() override;
 
     private:
@@ -60,7 +62,7 @@ namespace osprey::memprog {
     public:
         OutputAccessHandler(int output_fd, AccessHandler& next_handler);
 
-        void handle_access(std::uintptr_t page_address) override;
+        void handle_access(util::PageAddress page_address) override;
         void finish() override;
 
     private:
@@ -72,7 +74,7 @@ namespace osprey::memprog {
     public:
         OutputStreamAccessHandler(std::ostream& output_stream, AccessHandler& next_handler);
 
-        void handle_access(std::uintptr_t page_address) override;
+        void handle_access(util::PageAddress page_address) override;
         void finish() override;
 
     private:

@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "memprog/handler.hpp"
+#include "util/address.hpp"
 
 namespace osprey::memprog {
     class Tracer : public AccessHandler {
@@ -37,7 +38,7 @@ namespace osprey::memprog {
     class MicrosetTracer final : public AccessHandler {
     public:
         MicrosetTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
-        void handle_access(std::uintptr_t page_address) override;
+        void handle_access(util::PageAddress page_address) override;
         void finish() override;
 
         void set_window_size(std::size_t window_size);
@@ -54,7 +55,7 @@ namespace osprey::memprog {
     class FIFOTracer final : public AccessHandler {
     public:
         FIFOTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
-        void handle_access(std::uintptr_t page_address) override;
+        void handle_access(util::PageAddress page_address) override;
         void finish() override;
 
         void set_window_size(std::size_t window_size);
@@ -62,7 +63,7 @@ namespace osprey::memprog {
     private:
         void remove_access_from_window(std::uintptr_t page_address);
 
-        std::queue<std::uintptr_t> current_window;
+        std::queue<util::PageAddress> current_window;
         int target_fd;
         std::size_t max_window_size;
         AccessHandler& next;

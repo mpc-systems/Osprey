@@ -26,13 +26,14 @@
 #include "lib/page_allocator.hpp"
 #include "memprog/circbuffer.hpp"
 #include "memprog/programmer.hpp"
+#include "util/address.hpp"
 
 class MemoryProgrammerTester : public osprey::memprog::MemoryProgrammer {
 public:
     MemoryProgrammerTester() : osprey::memprog::MemoryProgrammer(-1) {
     }
 
-    void handle_access(std::uintptr_t page_address) override {
+    void handle_access(osprey::util::PageAddress page_address) override {
     }
 
     void finish() override {

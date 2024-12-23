@@ -42,15 +42,13 @@ namespace osprey::memprog {
         this->current_microset.reserve(window_size);
     }
 
-    void MicrosetTracer::handle_access(std::uintptr_t page_address) {
+    void MicrosetTracer::handle_access(util::PageAddress page_address) {
         assert(this->current_microset.size() <= this->max_microset_size);
         if (this->current_microset.size() == this->max_microset_size) {
             this->drain_microset();
         }
 
-        /* We're doing this defensively, just in case the argument isn't page-aligned already. */
-        static constexpr const std::uintptr_t page_align_mask = ~static_cast<std::uintptr_t>(lib::page_size - 1);
-        std::uintptr_t page_address_aligned = page_address & page_align_mask;
+        std::uintptr_t page_address_aligned = static_cast<std::uintptr_t>(page_address);
 
         assert(std::find_if(this->current_microset.begin(), this->current_microset.end(),
                             [this, page_address_aligned](const struct iovec& iov) -> bool {
@@ -61,7 +59,7 @@ namespace osprey::memprog {
         entry.iov_base = reinterpret_cast<void*>(page_address_aligned);
         entry.iov_len = lib::page_size;
 
-        this->next.handle_access(page_address_aligned);
+        this->next.handle_access(page_address);
     }
 
     void MicrosetTracer::finish() {
@@ -105,11 +103,11 @@ namespace osprey::memprog {
         assert(window_size != 0);
     }
 
-    void FIFOTracer::handle_access(std::uintptr_t page_address) {
+    void FIFOTracer::handle_access(util::PageAddress page_address) {
         assert(this->current_window.size() <= this->max_window_size);
 
         if (this->current_window.size() == this->max_window_size) {
-            this->remove_access_from_window(this->current_window.front());
+            this->remove_access_from_window(static_cast<std::uintptr_t>(this->current_window.front()));
             this->current_window.pop();
         }
 
@@ -123,7 +121,7 @@ namespace osprey::memprog {
 
     void FIFOTracer::set_window_size(std::size_t window_size) {
         while (this->current_window.size() > window_size) {
-            this->remove_access_from_window(this->current_window.front());
+            this->remove_access_from_window(static_cast<std::uintptr_t>(this->current_window.front()));
             this->current_window.pop();
         }
         this->max_window_size = window_size;
