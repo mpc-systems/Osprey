@@ -159,7 +159,8 @@ namespace osprey::memprog {
             return this->operate_page_sets[this->reclaim_page_set_index];
         }
 
-        std::size_t is_future_key_page_address(util::PageAddress page_access) const;
+        bool check_future_key_page_address(util::PageAddress page_access);
+        void exclude_future_accesses(std::set<util::PageAddress>& page_set, std::size_t future_page_set_index);
         std::size_t is_prefaulted_uncleaned_page_address(util::PageAddress page_access,
                                                          std::size_t page_set_index) const;
 
