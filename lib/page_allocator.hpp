@@ -54,6 +54,8 @@ namespace osprey::lib {
      */
     void content_oblivious_page_drop(void* ptr, std::size_t num_pages);
 
+    void content_oblivious_address_range(struct iovec* iov);
+
     /**
      * @brief An RAII type that pauses userspace handling of page faults
      * in content-oblivious memory while in scope.

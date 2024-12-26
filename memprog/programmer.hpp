@@ -49,6 +49,7 @@ namespace osprey::memprog {
         virtual ~MemoryProgrammer();
 
     protected:
+        void get_mapped_page_set(std::set<util::PageAddress>& page_set) const;
         bool is_mapped(std::uintptr_t address);
 
         void prefetch_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
@@ -127,6 +128,8 @@ namespace osprey::memprog {
         const std::size_t prefault_page_set_index;
         const std::size_t prefetch_page_set_index;
 
+        const std::size_t operating_page_set_size;
+
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() {
             return this->operate_page_sets[this->prefetch_page_set_index];
         }
@@ -159,6 +162,7 @@ namespace osprey::memprog {
             return this->operate_page_sets[this->reclaim_page_set_index];
         }
 
+        std::size_t handle_mem_overhigh();
         bool check_future_key_page_address(util::PageAddress page_access);
         void exclude_future_accesses(std::set<util::PageAddress>& page_set, std::size_t future_page_set_index);
         std::size_t is_prefaulted_uncleaned_page_address(util::PageAddress page_access,

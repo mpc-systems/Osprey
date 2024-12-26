@@ -424,6 +424,11 @@ namespace osprey::lib {
         page_allocator->drop_pages(ptr, num_pages);
     }
 
+    void content_oblivious_address_range(struct iovec* iov) {
+        iov->iov_base = reinterpret_cast<void*>(content_oblivious_memory_region_base);
+        iov->iov_len = page_allocator->get_total_bytes_allocated();
+    }
+
     util::DisjointLatencyStreamStats ContentObliviousFaultWatcherPause::pause_stats("UFFD Pause", true);
     util::DisjointLatencyStreamStats ContentObliviousFaultWatcherPause::unpause_stats("UFFD Unpause", true);
 
