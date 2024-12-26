@@ -35,6 +35,8 @@
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <map>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <unordered_set>
@@ -51,6 +53,8 @@ static constexpr const std::size_t mem_limit_low = 262144;
 static constexpr const std::size_t mem_limit_high = 1048576;
 
 namespace osprey::memprog {
+    std::vector<std::pair<struct iovec, std::size_t>> get_oblivious_rss_sections_kb(bool force_update);
+
     MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
         : is_mapped_latencies("is_mapped", print_stats), clean_latencies("clean", print_stats),
           reclaim_latencies("reclaim", print_stats), prefetch_latencies("prefetch", print_stats),
@@ -92,12 +96,7 @@ namespace osprey::memprog {
     }
 
     void MemoryProgrammer::get_mapped_page_set(std::set<util::PageAddress>& page_set) const {
-        struct iovec iov;
-        lib::content_oblivious_address_range(&iov);
-
-        std::size_t page_num = iov.iov_len >> lib::page_shift;
-        std::uint64_t pagemap_entry[page_num];
-        off_t offset = static_cast<off_t>(lib::page_number(iov.iov_base)) * sizeof(std::uint64_t);
+        std::vector<std::pair<struct iovec, std::size_t>> rss_sections_kb = get_oblivious_rss_sections_kb(true);
 
         /*
          * https://www.kernel.org/doc/Documentation/vm/pagemap.txt says,
@@ -108,16 +107,26 @@ namespace osprey::memprog {
          * any short reads for a read of 8 bytes, as there would be no way to
          * recover from one.
          */
-        ssize_t rv =
-            pread64(this->pagemap_fd, reinterpret_cast<void*>(pagemap_entry), sizeof(std::uint64_t) * page_num, offset);
-        if (rv != sizeof(std::uint64_t) * page_num) {
-            throw std::system_error(errno, std::generic_category(), "pread64(pagemap)");
-        }
+        for (const std::pair<struct iovec, std::size_t>& rss_section_kb : rss_sections_kb) {
+            std::size_t page_num = rss_section_kb.second >> 2;
+            std::size_t offset = lib::page_number(rss_section_kb.first.iov_base) * sizeof(std::uint64_t);
+            std::uint64_t* pagemap_entry = new std::uint64_t[page_num];
+            ssize_t rv = pread64(this->pagemap_fd, reinterpret_cast<void*>(pagemap_entry),
+                                 sizeof(std::uint64_t) * page_num, offset);
+            if (rv != sizeof(std::uint64_t) * page_num) {
+                std::cerr << "Return value from pread64(pagemap) " << rv << " did not match expected size "
+                          << sizeof(std::uint64_t) * page_num << std::endl;
+                std::cerr << "Bad address in get_mapped_page_address at 0x" << std::hex
+                          << reinterpret_cast<std::uintptr_t>(rss_section_kb.first.iov_base) << std::dec << std::endl;
+                return;
+                // throw std::system_error(errno, std::generic_category(), "pread64(pagemap)");
+            }
 
-        for (std::size_t i = 0; i < page_num; i++) {
-            if ((pagemap_entry[i] >> 63) != 0) {
-                page_set.insert(
-                    util::PageAddress(reinterpret_cast<std::uintptr_t>(iov.iov_base) + (i << lib::page_shift)));
+            for (std::size_t i = 0; i < page_num; i++) {
+                if ((pagemap_entry[i] >> 63) != 0) {
+                    page_set.insert(util::PageAddress(reinterpret_cast<std::uintptr_t>(rss_section_kb.first.iov_base) +
+                                                      (i << lib::page_shift)));
+                }
             }
         }
     }
@@ -139,7 +148,9 @@ namespace osprey::memprog {
          */
         ssize_t rv = pread64(this->pagemap_fd, reinterpret_cast<void*>(&pagemap_entry), sizeof(pagemap_entry), offset);
         if (rv != sizeof(pagemap_entry)) {
-            throw std::system_error(errno, std::generic_category(), "pread64(pagemap)");
+            std::cerr << "Bad address 0x" << std::hex << address << std::dec << std::endl;
+            return false;
+            // throw std::system_error(errno, std::generic_category(), "pread64(pagemap)");
         }
 
         this->is_mapped_latencies.finish_event();
@@ -273,9 +284,10 @@ namespace osprey::memprog {
         return i;
     }
 
-    static std::pair<std::chrono::steady_clock::time_point, std::size_t> oblivious_rss_kb_cache = {
-        std::chrono::steady_clock::time_point(), 0};
-    std::size_t get_oblivious_rss_kb(bool force_update) {
+    static std::pair<std::chrono::steady_clock::time_point, std::vector<std::pair<struct iovec, std::size_t>>>
+        oblivious_rss_kb_cache = {std::chrono::steady_clock::time_point(),
+                                  std::vector<std::pair<struct iovec, std::size_t>>()};
+    std::vector<std::pair<struct iovec, std::size_t>> get_oblivious_rss_sections_kb(bool force_update) {
         std::chrono::steady_clock::time_point timestamp = std::chrono::steady_clock::now();
         if (!force_update &&
             std::chrono::duration_cast<std::chrono::milliseconds>(timestamp - oblivious_rss_kb_cache.first).count() <
@@ -286,25 +298,45 @@ namespace osprey::memprog {
         std::string line;
         std::ifstream smaps_stream("/proc/self/smaps", std::ios_base::in);
         std::size_t line_count = 0;
-        std::size_t oblivious_rss_kb = 0;
+        std::regex smaps_entry_range_regex("([0-9a-f]+)-([0-9a-f]+) .*");
+        std::vector<std::pair<struct iovec, std::size_t>> oblivious_rss_sections_kb;
 
         while (std::getline(smaps_stream, line)) {
             if (line_count % 23 == 0) {
                 if (line.starts_with("620000")) {
-                    line_count += getline_after(smaps_stream, line, 4);
-                    std::istringstream iss(line);
-                    std::string smaps_entry_name, smaps_entry_unit;
-                    std::size_t smaps_entry_size;
-                    iss >> smaps_entry_name >> smaps_entry_size >> smaps_entry_unit;
-                    oblivious_rss_kb += smaps_entry_size;
-                } else if (oblivious_rss_kb > 0) {
+                    std::uintptr_t smaps_entry_start_address, smaps_entry_end_address;
+                    std::smatch smaps_entry_range_match;
+                    if (std::regex_match(line, smaps_entry_range_match, smaps_entry_range_regex)) {
+                        std::istringstream iss_address(smaps_entry_range_match[1].str() + " " +
+                                                       smaps_entry_range_match[2].str());
+                        iss_address >> std::hex >> smaps_entry_start_address >> smaps_entry_end_address >> std::dec;
+                        line_count += getline_after(smaps_stream, line, 4);
+                        std::istringstream iss_rss(line);
+                        std::string smaps_entry_name, smaps_entry_unit;
+                        std::size_t smaps_entry_size;
+                        iss_rss >> smaps_entry_name >> smaps_entry_size >> smaps_entry_unit;
+                        oblivious_rss_sections_kb.push_back({{reinterpret_cast<void*>(smaps_entry_start_address),
+                                                              smaps_entry_end_address - smaps_entry_start_address},
+                                                             smaps_entry_size});
+                    }
+                } else if (oblivious_rss_sections_kb.size() > 0) {
                     break;
                 }
             }
             line_count++;
         }
 
-        oblivious_rss_kb_cache = {timestamp, oblivious_rss_kb};
+        oblivious_rss_kb_cache = {timestamp, oblivious_rss_sections_kb};
+        return oblivious_rss_sections_kb;
+    }
+
+    std::size_t get_oblivious_rss_kb(bool force_update) {
+        std::vector<std::pair<struct iovec, std::size_t>> oblivious_rss_sections_kb =
+            get_oblivious_rss_sections_kb(force_update);
+        std::size_t oblivious_rss_kb = 0;
+        for (const std::pair<struct iovec, std::size_t>& entry : oblivious_rss_sections_kb) {
+            oblivious_rss_kb += entry.second;
+        }
         return oblivious_rss_kb;
     }
 
@@ -436,9 +468,10 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::exclude_future_accesses(std::set<util::PageAddress>& page_set,
-                                                        std::size_t future_page_set_index) {
+                                                        std::size_t future_page_set_start_index,
+                                                        std::size_t future_page_set_end_index) {
         std::set<util::PageAddress> tmp_page_set;
-        for (std::size_t i = future_page_set_index; i < this->operate_page_sets.capacity(); i++) {
+        for (std::size_t i = future_page_set_start_index; i < future_page_set_end_index; i++) {
             std::set_difference(page_set.begin(), page_set.end(), this->operate_page_sets[i].second.begin(),
                                 this->operate_page_sets[i].second.end(),
                                 std::inserter(tmp_page_set, tmp_page_set.begin()));
@@ -548,10 +581,13 @@ namespace osprey::memprog {
             this->operate_page_sets.push(std::move(this->generate_page_set()));
             num_batches += 1;
 
-            if (this->prefault_page_set().first.is_invalid_page_address() &&
-                (this->prefault_page_set().first.is_initial_page_address() ||
-                 this->prefault_page_set().first.is_skipped_page_address())) {
-                continue;
+            if (this->prefault_page_set().first.is_invalid_page_address()) {
+                if (this->prefault_page_set().first.is_exiting_page_address()) {
+                    break;
+                } else if (this->prefault_page_set().first.is_initial_page_address() ||
+                           this->prefault_page_set().first.is_skipped_page_address()) {
+                    continue;
+                }
             }
 
             this->clean_pages(static_cast<std::uintptr_t>(this->prefault_page_set().first), lib::page_size);
@@ -597,10 +633,10 @@ namespace osprey::memprog {
             (this->prefault_page_set_index > num_batches) ? this->prefault_page_set_index - num_batches : 0;
         for (std::size_t i = prefault_start_index; i <= this->prefault_page_set_index; i++) {
             std::vector<std::pair<bool, struct iovec>> iovecs;
-            std::pair<util::PageAddress, std::set<util::PageAddress>> page_set = this->operate_page_sets[i];
-            page_set.second.erase(page_access);
-            page_set.second.erase(page_set.first);
-            merge_pages_rw(page_set.second, iovecs);
+            std::set<util::PageAddress> page_set = this->operate_page_sets[i].second;
+            page_set.erase(page_access);
+            page_set.erase(this->operate_page_sets[i].first);
+            merge_pages_rw(page_set, iovecs);
             {
                 lib::ContentObliviousFaultWatcherPause pause;
                 for (std::pair<bool, struct iovec>& iov : iovecs) {
@@ -625,15 +661,18 @@ namespace osprey::memprog {
         std::size_t prefault_start_index =
             (this->prefault_page_set_index > num_batches) ? this->prefault_page_set_index - num_batches : 0;
         for (std::size_t i = clean_start_index; i <= this->clean_page_set_index; i++) {
-            std::vector<struct iovec> iovecs;
+            std::vector<std::pair<bool, struct iovec>> iovecs;
             std::set<util::PageAddress> page_set = this->operate_page_sets[i].second;
-            this->exclude_future_accesses(page_set, prefault_start_index);
+            this->exclude_future_accesses(page_set, prefault_start_index, this->prefault_page_set_index + 1);
             if (page_set.empty()) {
                 continue;
             }
-            merge_pages(page_set, iovecs);
-            for (struct iovec& iov : iovecs) {
-                this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
+            merge_pages_rw(page_set, iovecs);
+            for (std::pair<bool, struct iovec>& iov : iovecs) {
+                if (iov.first) {
+                    continue;
+                }
+                this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.second.iov_base), iov.second.iov_len);
             }
             this->operate_page_sets[i].first.mark_cleaned_page_address();
         }
