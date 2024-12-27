@@ -254,7 +254,14 @@ namespace osprey::memprog {
         }
     }
 
-    std::size_t get_rss_kb() {
+    std::pair<std::chrono::steady_clock::time_point, std::size_t> rss_kb_cache = {
+        std::chrono::steady_clock::time_point(), 0};
+    std::size_t get_rss_kb(bool force_update) {
+        if (!force_update &&
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - rss_kb_cache.first)
+                    .count() < 1000) {
+            return rss_kb_cache.second;
+        }
         std::ifstream stat_stream("/proc/self/stat", std::ios_base::in);
 
         // dummy vars for leading entries in stat that we don't care about
@@ -271,7 +278,8 @@ namespace osprey::memprog {
 
         stat_stream.close();
 
-        return rss * (sysconf(_SC_PAGE_SIZE) / 1024);
+        rss_kb_cache = {std::chrono::steady_clock::now(), rss * (sysconf(_SC_PAGE_SIZE) / 1024)};
+        return rss_kb_cache.second;
     }
 
     std::size_t getline_after(std::ifstream& stream, std::string& line, std::size_t num_lines) {
@@ -494,20 +502,9 @@ namespace osprey::memprog {
     }
 
     std::size_t Buffered3POProgrammer::handle_mem_overhigh() {
-        std::vector<struct iovec> iovecs;
-        std::set<util::PageAddress> mapped_page_set;
-        this->get_mapped_page_set(mapped_page_set);
-        for (std::size_t i = 0; i < this->operate_page_sets.capacity(); i++) {
-            for (util::PageAddress page_address : operate_page_sets[i].second) {
-                mapped_page_set.erase(page_address);
-            }
-        }
-        merge_pages(mapped_page_set, iovecs);
-        for (struct iovec& iov : iovecs) {
-            this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
-            this->reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
-        }
-        return mapped_page_set.size();
+        this->clean_pages(lib::content_oblivious_memory_region_base, lib::content_oblivious_memory_region_size);
+        this->reclaim_pages(lib::content_oblivious_memory_region_base, lib::content_oblivious_memory_region_size);
+        return 0;
     }
 
     std::pair<util::PageAddress, std::set<util::PageAddress>> Buffered3POProgrammer::get_unmap_page_address() {
@@ -708,13 +705,13 @@ namespace osprey::memprog {
 
         std::size_t rss_kb;
 
-        if ((rss_kb = get_oblivious_rss_kb(false)) > mem_limit_high) {
+        if ((rss_kb = get_rss_kb(false)) > mem_limit_high) {
             do {
                 std::cerr << "rss_kb " << rss_kb << " is greater than mem_limit_low " << mem_limit_low << std::endl;
                 if (!this->handle_mem_overhigh()) {
                     break;
                 }
-            } while ((rss_kb = get_oblivious_rss_kb(true)) > mem_limit_low);
+            } while ((rss_kb = get_rss_kb(true)) > mem_limit_low);
         }
 
         if (this->key_page_address.is_initial_page_address() || this->key_page_address == page_access) {
