@@ -572,11 +572,16 @@ namespace osprey::memprog {
         return {unmap_page_address.first, page_set};
     }
 
-    std::size_t Buffered3POProgrammer::update_operate_page_sets() {
+    std::size_t Buffered3POProgrammer::update_operate_page_sets(util::PageAddress page_access) {
         std::size_t num_batches = 0;
         while (true) {
             this->operate_page_sets.push(std::move(this->generate_page_set()));
             num_batches += 1;
+
+            if (this->prefault_page_set().first == page_access) {
+                this->prefault_page_set().first.mark_invalid_page_address();
+                this->prefault_page_set().first.mark_skipped_page_address();
+            }
 
             if (this->prefault_page_set().first.is_invalid_page_address()) {
                 if (this->prefault_page_set().first.is_exiting_page_address()) {
@@ -661,7 +666,7 @@ namespace osprey::memprog {
         for (std::size_t i = clean_start_index; i <= this->clean_page_set_index; i++) {
             std::vector<std::pair<bool, struct iovec>> iovecs;
             std::set<util::PageAddress> page_set = this->operate_page_sets[i].second;
-            this->exclude_future_accesses(page_set, prefault_start_index, this->prefault_page_set_index + 1);
+            this->exclude_future_accesses(page_set, prefault_start_index, this->operate_page_sets.capacity());
             if (page_set.empty()) {
                 continue;
             }
@@ -729,7 +734,7 @@ namespace osprey::memprog {
 
         if (this->key_page_address.is_initial_page_address() || this->key_page_address == page_access) {
             this->update_page_set_latencies.start_event();
-            std::size_t num_batches = this->update_operate_page_sets();
+            std::size_t num_batches = this->update_operate_page_sets(page_access);
             this->update_page_set_latencies.finish_event();
 
             this->prefetch_latencies.start_event();
