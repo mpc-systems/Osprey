@@ -81,10 +81,6 @@ namespace osprey::lib {
             return this->tracing_algorithm;
         }
 
-        inline std::size_t get_lookahead() const {
-            return this->lookahead;
-        }
-
         inline std::size_t get_mem_limit_low() const {
             return this->mem_limit_low;
         }
@@ -112,7 +108,6 @@ namespace osprey::lib {
         std::size_t aliased_segment_size;
         std::size_t window_size;
         TracingAlgorithm tracing_algorithm;
-        std::size_t lookahead;
         std::size_t mem_limit_low;
         std::size_t mem_limit_high;
         std::size_t mem_limit_max;

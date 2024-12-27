@@ -442,13 +442,11 @@ namespace osprey::memprog {
         programmer.finish();
     }
 
-    Buffered3POProgrammer::Buffered3POProgrammer(pid_t target_pid, int trace_fd, std::size_t num_lookahead_accesses,
-                                                 std::size_t mem_limit_low, std::size_t mem_limit_high,
-                                                 std::size_t mem_limit_max, std::size_t prefetch_batch_size,
-                                                 bool print_stats)
-        : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
-          lookahead(num_lookahead_accesses), mem_limit_low(mem_limit_low), mem_limit_high(mem_limit_high),
-          mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
+    Buffered3POProgrammer::Buffered3POProgrammer(pid_t target_pid, int trace_fd, std::size_t mem_limit_low,
+                                                 std::size_t mem_limit_high, std::size_t mem_limit_max,
+                                                 std::size_t prefetch_batch_size, bool print_stats)
+        : BufferedProgrammer(target_pid, trace_fd, prefetch_batch_size * 4, print_stats), mem_limit_low(mem_limit_low),
+          mem_limit_high(mem_limit_high), mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
           key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
           reclaim_page_set_index(0), clean_page_set_index(7), prefault_page_set_index(11), prefetch_page_set_index(15),
           operate_page_sets(16, {util::PageAddress::make_initial_page_address(), {}}),

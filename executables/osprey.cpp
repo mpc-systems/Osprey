@@ -60,7 +60,6 @@ struct OspreyConfig {
     bool programmed_only;
     bool program_from_parent;
     std::string programming_algorithm;
-    std::size_t lookahead;
     std::size_t mem_limit_low;
     std::size_t mem_limit_high;
     std::size_t mem_limit_max;
@@ -303,12 +302,6 @@ void launch_programmed_process(ProgrammedProcessInfo& programmed_info, OspreyCon
             std::exit(EXIT_FAILURE);
         }
 
-        std::string lookahead_string = std::to_string(config.lookahead);
-        if (setenv("OSPREY_LOOKAHEAD", lookahead_string.c_str(), 1) != 0) {
-            std::perror("setenv");
-            std::exit(EXIT_FAILURE);
-        }
-
         std::string mem_limit_low_string = std::to_string(config.mem_limit_low);
         if (setenv("OSPREY_MEM_LIMIT_LOW", mem_limit_low_string.c_str(), 1) != 0) {
             std::perror("setenv");
@@ -422,9 +415,9 @@ void programmed_backing_thread_function(const OspreyConfig& config, const Progra
      * initialized. If we construct this too early, then the pagemap
      * file may appear to be empty.
      */
-    osprey::memprog::Buffered3POProgrammer buffered_3po_programmer(
-        programmed_info.child_pid, programmed_info.trace_fd, config.lookahead, config.mem_limit_low,
-        config.mem_limit_high, config.mem_limit_max, config.batch_size, true);
+    osprey::memprog::Buffered3POProgrammer buffered_3po_programmer(programmed_info.child_pid, programmed_info.trace_fd,
+                                                                   config.mem_limit_low, config.mem_limit_high,
+                                                                   config.mem_limit_max, config.batch_size, true);
     program_memory_with_buffered_trace(watcher, buffered_3po_programmer, programmed_info.exit_fd);
 }
 
@@ -622,7 +615,6 @@ bool parse_osprey_args(OspreyConfig& config, int osprey_argc, char** osprey_argv
         ("trace-file", po::value<std::string>(&config.trace_filepath), "write access pattern trace to file at specified path (if empty string, this is disabled)")
         ("trace-to-stdout", po::bool_switch(&config.trace_to_stdout), "write trace in human-readable form to stdout")
         ("programming-algorithm", po::value<std::string>(&config.programming_algorithm)->default_value("3PO"))
-        ("lookahead", po::value<std::size_t>(&config.lookahead)->default_value(2000), "lookahead for prefetching")
 		("mem-limit-low", po::value<std::size_t>(&config.mem_limit_low)->default_value(262144), "low memory limit for 3PO in kilobytes")
 		("mem-limit-high", po::value<std::size_t>(&config.mem_limit_high)->default_value(262144 * 3), "high memory limit for 3PO in kilobytes")
 		("mem-limit-max", po::value<std::size_t>(&config.mem_limit_max)->default_value(262144 * 4), "max memory limit for 3PO in kilobytes")
