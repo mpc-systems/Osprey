@@ -49,9 +49,6 @@
 #include "util/address.hpp"
 
 static constexpr const bool debug = false;
-static constexpr const std::size_t mem_limit_low = 262144;
-static constexpr const std::size_t mem_limit_high = mem_limit_low * 3;
-static constexpr const std::size_t mem_limit_max = mem_limit_low * 4;
 
 namespace osprey::memprog {
     std::vector<std::pair<struct iovec, std::size_t>> get_oblivious_rss_sections_kb(bool force_update);
@@ -446,9 +443,12 @@ namespace osprey::memprog {
     }
 
     Buffered3POProgrammer::Buffered3POProgrammer(pid_t target_pid, int trace_fd, std::size_t num_lookahead_accesses,
-                                                 std::size_t prefetch_batch_size, bool print_stats)
+                                                 std::size_t mem_limit_low, std::size_t mem_limit_high,
+                                                 std::size_t mem_limit_max, std::size_t prefetch_batch_size,
+                                                 bool print_stats)
         : BufferedProgrammer(target_pid, trace_fd, num_lookahead_accesses + prefetch_batch_size, print_stats),
-          lookahead(num_lookahead_accesses), batch_size(prefetch_batch_size),
+          lookahead(num_lookahead_accesses), mem_limit_low(mem_limit_low), mem_limit_high(mem_limit_high),
+          mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
           key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
           reclaim_page_set_index(0), clean_page_set_index(7), prefault_page_set_index(11), prefetch_page_set_index(15),
           operate_page_sets(16, {util::PageAddress::make_initial_page_address(), {}}),
@@ -648,7 +648,7 @@ namespace osprey::memprog {
 
     void Buffered3POProgrammer::process_clean_page_set(std::map<std::string, std::any> args) {
         std::size_t rss_kb = any_cast<std::size_t>(args.at("rss_kb"));
-        if (rss_kb < std::max(this->operating_page_set_size, mem_limit_low)) {
+        if (rss_kb < std::max(this->operating_page_set_size, this->mem_limit_low)) {
             return;
         }
         std::size_t num_batches = any_cast<std::size_t>(args.at("num_batches"));
@@ -669,7 +669,7 @@ namespace osprey::memprog {
             }
             merge_pages_rw(page_set, iovecs);
             for (std::pair<bool, struct iovec>& iov : iovecs) {
-                if (iov.first && rss_kb < std::max(this->operating_page_set_size, mem_limit_high)) {
+                if (iov.first && rss_kb < std::max(this->operating_page_set_size, this->mem_limit_high)) {
                     continue;
                 }
                 this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.second.iov_base), iov.second.iov_len);
@@ -719,13 +719,14 @@ namespace osprey::memprog {
 
         std::size_t rss_kb;
 
-        if ((rss_kb = get_rss_kb(false)) > mem_limit_max) {
+        if ((rss_kb = get_rss_kb(false)) > this->mem_limit_max) {
             do {
-                std::cerr << "rss_kb " << rss_kb << " is greater than mem_limit_low " << mem_limit_low << std::endl;
+                std::cerr << "rss_kb " << rss_kb << " is greater than mem_limit_max " << this->mem_limit_low
+                          << std::endl;
                 if (!this->handle_mem_overmax()) {
                     break;
                 }
-            } while ((rss_kb = get_rss_kb(true)) > mem_limit_low);
+            } while ((rss_kb = get_rss_kb(true)) > this->mem_limit_low);
         }
 
         if (this->key_page_address.is_initial_page_address() || this->key_page_address == page_access) {

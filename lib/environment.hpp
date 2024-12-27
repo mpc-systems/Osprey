@@ -85,6 +85,18 @@ namespace osprey::lib {
             return this->lookahead;
         }
 
+        inline std::size_t get_mem_limit_low() const {
+            return this->mem_limit_low;
+        }
+
+        inline std::size_t get_mem_limit_high() const {
+            return this->mem_limit_high;
+        }
+
+        inline std::size_t get_mem_limit_max() const {
+            return this->mem_limit_max;
+        }
+
         inline std::size_t get_batch_size() const {
             return this->batch_size;
         }
@@ -101,6 +113,9 @@ namespace osprey::lib {
         std::size_t window_size;
         TracingAlgorithm tracing_algorithm;
         std::size_t lookahead;
+        std::size_t mem_limit_low;
+        std::size_t mem_limit_high;
+        std::size_t mem_limit_max;
         std::size_t batch_size;
         ProgrammingAlgorithm programming_algorithm;
     };
