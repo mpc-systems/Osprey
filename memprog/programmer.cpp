@@ -697,7 +697,7 @@ namespace osprey::memprog {
         return;
     }
 
-    void Buffered3POProgrammer::handle_access(util::PageAddress page_access) {
+    void Buffered3POProgrammer::handle_sync_access(util::PageAddress page_access) {
         // std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
         //           << this->key_page_address << std::dec << std::endl;
 
@@ -738,6 +738,18 @@ namespace osprey::memprog {
             // std::cerr << "key page address 0x" << std::hex << this->key_page_address << " does not match page access
             // 0x"
             //           << page_access << std::dec << std::endl;
+        }
+    }
+
+    void Buffered3POProgrammer::handle_async_access(util::PageAddress page_access) {
+        return;
+    }
+
+    void Buffered3POProgrammer::handle_access(util::PageAddress page_access) {
+        if (page_access.is_asyncop_page_address()) {
+            this->handle_async_access(page_access);
+        } else {
+            this->handle_sync_access(page_access);
         }
     }
 
