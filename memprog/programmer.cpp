@@ -50,7 +50,8 @@
 
 static constexpr const bool debug = false;
 static constexpr const std::size_t mem_limit_low = 262144;
-static constexpr const std::size_t mem_limit_high = 1048576;
+static constexpr const std::size_t mem_limit_high = mem_limit_low * 3;
+static constexpr const std::size_t mem_limit_max = mem_limit_low * 4;
 
 namespace osprey::memprog {
     std::vector<std::pair<struct iovec, std::size_t>> get_oblivious_rss_sections_kb(bool force_update);
@@ -501,7 +502,7 @@ namespace osprey::memprog {
         return std::numeric_limits<std::size_t>::max();
     }
 
-    std::size_t Buffered3POProgrammer::handle_mem_overhigh() {
+    std::size_t Buffered3POProgrammer::handle_mem_overmax() {
         this->clean_pages(lib::content_oblivious_memory_region_base, lib::content_oblivious_memory_region_size);
         this->reclaim_pages(lib::content_oblivious_memory_region_base, lib::content_oblivious_memory_region_size);
         return 0;
@@ -646,7 +647,8 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_clean_page_set(std::map<std::string, std::any> args) {
-        if (any_cast<std::size_t>(args.at("rss_kb")) < this->operating_page_set_size) {
+        std::size_t rss_kb = any_cast<std::size_t>(args.at("rss_kb"));
+        if (rss_kb < std::max(this->operating_page_set_size, mem_limit_low)) {
             return;
         }
         std::size_t num_batches = any_cast<std::size_t>(args.at("num_batches"));
@@ -667,7 +669,7 @@ namespace osprey::memprog {
             }
             merge_pages_rw(page_set, iovecs);
             for (std::pair<bool, struct iovec>& iov : iovecs) {
-                if (iov.first) {
+                if (iov.first && rss_kb < std::max(this->operating_page_set_size, mem_limit_high)) {
                     continue;
                 }
                 this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.second.iov_base), iov.second.iov_len);
@@ -717,10 +719,10 @@ namespace osprey::memprog {
 
         std::size_t rss_kb;
 
-        if ((rss_kb = get_rss_kb(false)) > mem_limit_high) {
+        if ((rss_kb = get_rss_kb(false)) > mem_limit_max) {
             do {
                 std::cerr << "rss_kb " << rss_kb << " is greater than mem_limit_low " << mem_limit_low << std::endl;
-                if (!this->handle_mem_overhigh()) {
+                if (!this->handle_mem_overmax()) {
                     break;
                 }
             } while ((rss_kb = get_rss_kb(true)) > mem_limit_low);

@@ -166,7 +166,7 @@ namespace osprey::memprog {
         void handle_sync_access(util::PageAddress page_access);
         void handle_async_access(util::PageAddress page_access);
 
-        std::size_t handle_mem_overhigh();
+        std::size_t handle_mem_overmax();
         bool check_future_key_page_address(util::PageAddress page_access);
         void exclude_future_accesses(std::set<util::PageAddress>& page_set, std::size_t future_page_set_start_index,
                                      std::size_t future_page_set_end_index);
