@@ -746,19 +746,20 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::handle_async_access(util::PageAddress page_access) {
-        std::size_t num_batches = this->consume_num_batches_updated();
-        if (num_batches == 0) {
-            return;
+        if (!this->key_page_address.is_consumed_page_address()) {
+            this->key_page_address.mark_consumed_page_address();
+
+            std::size_t num_batches = this->consume_num_batches_updated();
+            std::size_t rss_kb = get_rss_kb(false);
+
+            this->clean_latencies.start_event();
+            this->process_clean_page_set({{"num_batches", num_batches}, {"rss_kb", rss_kb}});
+            this->clean_latencies.finish_event();
+
+            this->reclaim_latencies.start_event();
+            this->process_reclaim_page_set({{"num_batches", num_batches}});
+            this->reclaim_latencies.finish_event();
         }
-        std::size_t rss_kb = get_rss_kb(false);
-
-        this->clean_latencies.start_event();
-        this->process_clean_page_set({{"num_batches", num_batches}, {"rss_kb", rss_kb}});
-        this->clean_latencies.finish_event();
-
-        this->reclaim_latencies.start_event();
-        this->process_reclaim_page_set({{"num_batches", num_batches}});
-        this->reclaim_latencies.finish_event();
     }
 
     void Buffered3POProgrammer::handle_access(util::PageAddress page_access) {
