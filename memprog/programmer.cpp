@@ -569,6 +569,7 @@ namespace osprey::memprog {
     out:
         std::pair<util::PageAddress, std::set<util::PageAddress>> unmap_page_address = this->get_unmap_page_address();
         page_set.insert(unmap_page_address.second.begin(), unmap_page_address.second.end());
+        unmap_page_address.first.mark_updated_page_address();
         return {unmap_page_address.first, page_set};
     }
 
@@ -697,6 +698,17 @@ namespace osprey::memprog {
         return;
     }
 
+    std::size_t Buffered3POProgrammer::consume_num_batches_updated() {
+        for (std::size_t i = this->operate_page_sets.capacity() - 1; i >= 0; i--) {
+            bool is_updated = this->operate_page_sets[i].first.is_updated_page_address();
+            this->operate_page_sets[i].first.unmark_updated_page_address();
+            if (!is_updated) {
+                return this->operate_page_sets.capacity() - i - 1;
+            }
+        }
+        return this->operate_page_sets.capacity();
+    }
+
     void Buffered3POProgrammer::handle_sync_access(util::PageAddress page_access) {
         // std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
         //           << this->key_page_address << std::dec << std::endl;
@@ -726,14 +738,6 @@ namespace osprey::memprog {
             this->prefault_latencies.start_event();
             this->process_prefault_page_set({{"page_access", page_access}, {"num_batches", num_batches}});
             this->prefault_latencies.finish_event();
-
-            this->clean_latencies.start_event();
-            this->process_clean_page_set({{"num_batches", num_batches}, {"rss_kb", rss_kb}});
-            this->clean_latencies.finish_event();
-
-            this->reclaim_latencies.start_event();
-            this->process_reclaim_page_set({{"num_batches", num_batches}});
-            this->reclaim_latencies.finish_event();
         } else {
             // std::cerr << "key page address 0x" << std::hex << this->key_page_address << " does not match page access
             // 0x"
@@ -742,7 +746,19 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::handle_async_access(util::PageAddress page_access) {
-        return;
+        std::size_t num_batches = this->consume_num_batches_updated();
+        if (num_batches == 0) {
+            return;
+        }
+        std::size_t rss_kb = get_rss_kb(false);
+
+        this->clean_latencies.start_event();
+        this->process_clean_page_set({{"num_batches", num_batches}, {"rss_kb", rss_kb}});
+        this->clean_latencies.finish_event();
+
+        this->reclaim_latencies.start_event();
+        this->process_reclaim_page_set({{"num_batches", num_batches}});
+        this->reclaim_latencies.finish_event();
     }
 
     void Buffered3POProgrammer::handle_access(util::PageAddress page_access) {

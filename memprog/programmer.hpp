@@ -162,6 +162,7 @@ namespace osprey::memprog {
             return this->operate_page_sets[this->reclaim_page_set_index];
         }
 
+        std::size_t consume_num_batches_updated();
         void handle_sync_access(util::PageAddress page_access);
         void handle_async_access(util::PageAddress page_access);
 
