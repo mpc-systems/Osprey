@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "memprog/handler.hpp"
+#include "memprog/programmer.hpp"
 #include "util/address.hpp"
 
 namespace osprey::memprog {
@@ -46,7 +47,7 @@ namespace osprey::memprog {
     private:
         void drain_microset();
 
-        std::vector<struct iovec> current_microset;
+        std::set<util::PageAddress> current_microset;
         int target_fd;
         std::size_t max_microset_size;
         AccessHandler& next;

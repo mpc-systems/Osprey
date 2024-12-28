@@ -39,7 +39,6 @@ namespace osprey::memprog {
     MicrosetTracer::MicrosetTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler)
         : target_fd(target_process_fd), max_microset_size(window_size), next(next_handler) {
         assert(window_size != 0);
-        this->current_microset.reserve(window_size);
     }
 
     void MicrosetTracer::handle_access(util::PageAddress page_address) {
@@ -50,14 +49,7 @@ namespace osprey::memprog {
 
         std::uintptr_t page_address_aligned = static_cast<std::uintptr_t>(page_address);
 
-        assert(std::find_if(this->current_microset.begin(), this->current_microset.end(),
-                            [this, page_address_aligned](const struct iovec& iov) -> bool {
-                                return iov.iov_base == reinterpret_cast<void*>(page_address_aligned);
-                            }) == this->current_microset.end());
-
-        struct iovec& entry = this->current_microset.emplace_back();
-        entry.iov_base = reinterpret_cast<void*>(page_address_aligned);
-        entry.iov_len = lib::page_size;
+        this->current_microset.insert(page_address_aligned);
 
         this->next.handle_access(page_address);
     }
@@ -80,19 +72,13 @@ namespace osprey::memprog {
     void MicrosetTracer::drain_microset() {
         if (this->current_microset.size() != 0) {
             if (this->target_fd == -1) {
-                for (std::size_t i = 0; i != this->current_microset.size(); i++) {
-                    struct iovec& iov = this->current_microset[i];
+                std::vector<struct iovec> iovs;
+                merge_pages(this->current_microset, iovs);
+                for (struct iovec& iov : iovs) {
                     if (madvise(iov.iov_base, iov.iov_len, MADV_DONTNEED) == -1) {
                         throw std::system_error(errno, std::generic_category(), "madvise(MADV_DONTNEED)");
                     }
                 }
-            } else {
-                ssize_t rv = syscall(SYS_process_madvise, this->target_fd, this->current_microset.data(),
-                                     this->current_microset.size(), MADV_DONTNEED, 0);
-                if (rv == -1) {
-                    throw std::system_error(errno, std::generic_category(), "syscall(SYS_process_madvise)");
-                }
-                assert(rv == this->current_microset.size() * lib::page_size);
             }
             this->current_microset.clear();
         }

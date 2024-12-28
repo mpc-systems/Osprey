@@ -102,6 +102,8 @@ namespace osprey::memprog {
     };
 
     void program_memory_with_buffered_trace(PageFaultWatcher& watcher, BufferedProgrammer& programmer, int exit_fd);
+    void merge_pages(const std::set<util::PageAddress>& pages, std::vector<struct iovec>& iovecs);
+    void merge_pages_rw(const std::set<util::PageAddress>& pages, std::vector<std::pair<bool, struct iovec>>& iovecs);
 
     class Buffered3POProgrammer : public BufferedProgrammer {
     public:
