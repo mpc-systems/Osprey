@@ -22,6 +22,7 @@
 
 #include <fcntl.h>
 #include <linux/userfaultfd.h>
+#include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -30,6 +31,7 @@
 
 #include <cassert>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <sstream>
 #include <system_error>
@@ -41,6 +43,9 @@
 #include "memprog/programmer.hpp"
 #include "memprog/tracer.hpp"
 #include "memprog/watcher.hpp"
+#include "page_allocator.hpp"
+#include "pftracer/pftracerwrapper.hpp"
+#include "util/address.hpp"
 
 namespace osprey::lib {
     static void check_page_size() {
@@ -267,6 +272,48 @@ namespace osprey::lib {
         int fault_handler_exit_fd;
     };
 
+    static int process_pf_event(memprog::AccessHandler& handler, void* ctx, void* data, size_t data_sz) {
+        if (data_sz == 0 || data == NULL) {
+            return 0;
+        }
+
+        handler.handle_access(util::PageAddress(*(std::uintptr_t*) data));
+
+        return 0;
+    }
+
+    static void collect_page_faults(std::size_t window_size, int target_pid, int exit_fd,
+                                    memprog::AccessHandler& handler) {
+        struct pollfd poll_exit {
+            .fd = exit_fd, .events = POLLIN,
+        };
+
+        std::function<int(void*, void*, unsigned long)> process_pf_event_func = std::bind(
+            process_pf_event, std::ref(handler), std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
+        osprey::pftracer::PFTracerWrapper pftracer(window_size, content_oblivious_memory_region_base,
+                                                   content_oblivious_memory_region_size, target_pid,
+                                                   process_pf_event_func.target<int(void*, void*, unsigned long)>());
+
+        for (;;) {
+            int rv = poll(&poll_exit, 1, 0);
+            if (rv == -1) {
+                throw std::system_error(errno, std::generic_category(), "poll");
+            }
+
+            if (poll_exit.revents != 0) {
+                /* Exit signal */
+                goto exit;
+            }
+
+            if (!pftracer.poll(100)) {
+                throw std::system_error(errno, std::generic_category(), "ring_buffer__poll");
+            }
+        }
+
+    exit:
+        handler.finish();
+    }
+
     class SpeculativePageAllocator final : public PageAllocator {
     public:
         SpeculativePageAllocator(std::size_t aliased_segment_size_in_pages)
@@ -373,7 +420,7 @@ namespace osprey::lib {
                     osprey_fail("unrecognized tracing algorithm");
                     break;
                 }
-                memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, *tracer);
+                collect_page_faults(env.get_window_size(), getpid(), this->fault_handler_exit_fd, *tracer);
             } catch (std::system_error& se) {
                 osprey_fail(se.what());
             }

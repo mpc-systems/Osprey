@@ -67,6 +67,7 @@ namespace osprey::memprog {
     }
 
     void PageFaultWatcher::watch_virtual_address_range(void* address, std::size_t length) {
+        return;
         struct uffdio_register register_info;
         register_info.range.start = reinterpret_cast<std::uintptr_t>(address);
         register_info.range.len = length;
@@ -77,6 +78,7 @@ namespace osprey::memprog {
     }
 
     void PageFaultWatcher::unwatch_virtual_address_range(void* address, std::size_t length) {
+        return;
         struct uffdio_range range_info;
         range_info.start = reinterpret_cast<std::uintptr_t>(address);
         range_info.len = length;
