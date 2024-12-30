@@ -72,9 +72,11 @@ namespace osprey::memprog {
     void MicrosetTracer::drain_microset() {
         if (this->current_microset.size() != 0) {
             if (this->target_fd == -1) {
-                std::vector<struct iovec> iovs;
-                merge_pages(this->current_microset, iovs);
-                for (struct iovec& iov : iovs) {
+                std::vector<struct iovec> ioves;
+                merge_pages(this->current_microset, ioves);
+                for (struct iovec& iov : ioves) {
+                    // std::cerr << "madvise(0x" << std::hex << reinterpret_cast<uint64_t>(iov.iov_base) << ", " <<
+                    // iov.iov_len << ", MADV_DONTNEED)" << std::endl;
                     if (madvise(iov.iov_base, iov.iov_len, MADV_DONTNEED) == -1) {
                         throw std::system_error(errno, std::generic_category(), "madvise(MADV_DONTNEED)");
                     }

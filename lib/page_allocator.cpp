@@ -76,7 +76,7 @@ namespace osprey::lib {
                             this->watcher = std::make_unique<memprog::PageFaultWatcher>("Programmed ", true);
                         }
                     } else {
-                        this->watcher = std::make_unique<memprog::PageFaultWatcher>("Speculative ", true);
+                        this->watcher = nullptr;
                     }
                 } catch (std::system_error& se) {
                     osprey_fail(se.what());
@@ -96,6 +96,9 @@ namespace osprey::lib {
         }
 
         int get_fault_fd() {
+            if (this->watcher == nullptr) {
+                return -1;
+            }
             return this->watcher->get_userfaultfd_fd();
         }
 
@@ -109,7 +112,9 @@ namespace osprey::lib {
 
         void pause_watching_faults(std::uintptr_t address, std::size_t length) {
             try {
-                this->watcher->unwatch_virtual_address_range(reinterpret_cast<void*>(address), length);
+                if (this->watcher != nullptr) {
+                    this->watcher->unwatch_virtual_address_range(reinterpret_cast<void*>(address), length);
+                }
             } catch (std::system_error& se) {
                 osprey_fail(se.what());
             }
@@ -121,7 +126,9 @@ namespace osprey::lib {
 
         void resume_watching_faults(std::uintptr_t address, std::size_t length) {
             try {
-                this->watcher->watch_virtual_address_range(reinterpret_cast<void*>(address), length);
+                if (this->watcher != nullptr) {
+                    this->watcher->watch_virtual_address_range(reinterpret_cast<void*>(address), length);
+                }
             } catch (std::system_error& se) {
                 osprey_fail(se.what());
             }
@@ -203,6 +210,8 @@ namespace osprey::lib {
         void fault_handler_thread() {
             const Environment& env = Environment::get();
 
+            assert(this->watcher != nullptr);
+
             try {
                 std::unique_ptr<memprog::AccessHandler> tracer;
                 switch (env.get_programming_algorithm()) {
@@ -272,27 +281,27 @@ namespace osprey::lib {
         int fault_handler_exit_fd;
     };
 
-    static int process_pf_event(memprog::AccessHandler& handler, void* ctx, void* data, size_t data_sz) {
-        if (data_sz == 0 || data == NULL) {
+    static thread_local std::unique_ptr<memprog::AccessHandler> tracer;
+
+    static int process_pf_event(void* ctx, void* data, size_t data_sz) {
+        if (data_sz != sizeof(long unsigned int) || data == NULL) {
             return 0;
         }
 
-        handler.handle_access(util::PageAddress(*(std::uintptr_t*) data));
+        if (tracer != nullptr) {
+            tracer->handle_access(util::PageAddress(reinterpret_cast<std::uintptr_t>(*(long unsigned int*) data)));
+        }
 
         return 0;
     }
 
-    static void collect_page_faults(std::size_t window_size, int target_pid, int exit_fd,
-                                    memprog::AccessHandler& handler) {
+    static void collect_page_faults(std::size_t window_size, int target_pid, int exit_fd) {
         struct pollfd poll_exit {
             .fd = exit_fd, .events = POLLIN,
         };
 
-        std::function<int(void*, void*, unsigned long)> process_pf_event_func = std::bind(
-            process_pf_event, std::ref(handler), std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
         osprey::pftracer::PFTracerWrapper pftracer(window_size, content_oblivious_memory_region_base,
-                                                   content_oblivious_memory_region_size, target_pid,
-                                                   process_pf_event_func.target<int(void*, void*, unsigned long)>());
+                                                   content_oblivious_memory_region_size, target_pid, process_pf_event);
 
         for (;;) {
             int rv = poll(&poll_exit, 1, 0);
@@ -305,13 +314,13 @@ namespace osprey::lib {
                 goto exit;
             }
 
-            if (!pftracer.poll(100)) {
+            if (pftracer.poll(100) < 0) {
                 throw std::system_error(errno, std::generic_category(), "ring_buffer__poll");
             }
         }
 
     exit:
-        handler.finish();
+        tracer->finish();
     }
 
     class SpeculativePageAllocator final : public PageAllocator {
@@ -342,16 +351,6 @@ namespace osprey::lib {
                 }
             } else {
                 this->aliased_segment_fd = -1;
-
-                if (this->watcher != nullptr) {
-                    try {
-                        this->watcher->watch_virtual_address_range(
-                            reinterpret_cast<void*>(content_oblivious_memory_region_base),
-                            content_oblivious_memory_region_size);
-                    } catch (std::system_error& se) {
-                        osprey_fail(se.what());
-                    }
-                }
             }
 
             this->spawn_fault_handler_thread();
@@ -384,15 +383,6 @@ namespace osprey::lib {
                     assert(result == reinterpret_cast<void*>(this->next_segment_to_allocate));
                     this->next_segment_to_allocate += this->aliased_segment_size_in_bytes;
                 }
-
-                if (this->watcher != nullptr && this->next_segment_to_allocate > old_brk) {
-                    try {
-                        this->watcher->watch_virtual_address_range(reinterpret_cast<void*>(old_brk),
-                                                                   this->next_segment_to_allocate - old_brk);
-                    } catch (std::system_error& se) {
-                        osprey_fail(se.what());
-                    }
-                }
             }
 
             return rv;
@@ -405,7 +395,6 @@ namespace osprey::lib {
             try {
                 memprog::NoOpSinkHandler no_op_handler;
                 memprog::OutputAccessHandler output_handler(memprog_fd, no_op_handler);
-                std::unique_ptr<memprog::AccessHandler> tracer;
                 switch (env.get_tracing_algorithm()) {
                 case TracingAlgorithm::Unset:
                     return;
@@ -420,7 +409,7 @@ namespace osprey::lib {
                     osprey_fail("unrecognized tracing algorithm");
                     break;
                 }
-                collect_page_faults(env.get_window_size(), getpid(), this->fault_handler_exit_fd, *tracer);
+                collect_page_faults(env.get_window_size(), getpid(), this->fault_handler_exit_fd);
             } catch (std::system_error& se) {
                 osprey_fail(se.what());
             }

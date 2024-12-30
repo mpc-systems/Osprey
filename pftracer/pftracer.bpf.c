@@ -62,6 +62,7 @@ int handle_tp(struct trace_event_raw_x86_exceptions *ctx)
 	}
 
 	*page_address = ctx->address;
+	*page_address |= ((!(!(ctx->error_code & (1 << 1)))) << 0);
 	bpf_ringbuf_submit(page_address, get_flags());
 
 	return 0;
