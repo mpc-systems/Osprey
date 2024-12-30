@@ -723,7 +723,7 @@ namespace osprey::memprog {
 
         std::size_t rss_kb;
 
-        if ((rss_kb = get_rss_kb(false)) > this->mem_limit_max) {
+        if ((rss_kb = get_rss_kb(true)) > this->mem_limit_max) {
             do {
                 std::cerr << "rss_kb " << rss_kb << " is greater than mem_limit_max " << this->mem_limit_low
                           << std::endl;
@@ -757,7 +757,7 @@ namespace osprey::memprog {
             this->key_page_address.mark_consumed_page_address();
 
             std::size_t num_batches = this->consume_num_batches_updated();
-            std::size_t rss_kb = get_rss_kb(false);
+            std::size_t rss_kb = get_rss_kb(true);
 
             this->clean_latencies.start_event();
             this->process_clean_page_set({{"num_batches", num_batches}, {"rss_kb", rss_kb}});
