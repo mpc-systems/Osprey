@@ -186,7 +186,8 @@ namespace osprey::memprog {
         // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
         //           << std::dec << " as write " << write << std::endl;
         this->madv_populate_latencies.start_event();
-        if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_POPULATE_READ) != 0) {
+        if (madvise(reinterpret_cast<void*>(page_address), page_size,
+                    (write) ? MADV_POPULATE_WRITE : MADV_POPULATE_READ) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE)");
         }
         this->madv_populate_latencies.finish_event();
