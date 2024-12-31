@@ -48,6 +48,7 @@
 #include "util/address.hpp"
 
 namespace osprey::lib {
+    constexpr const char aliased_segment_path[] = "/dev/aliased";
     static void check_page_size() {
         /* Sanity-check the page size. */
         long detected_page_size = sysconf(_SC_PAGESIZE);
@@ -320,8 +321,8 @@ namespace osprey::lib {
 
     class SpeculativePageAllocator final : public PageAllocator {
     public:
-        SpeculativePageAllocator(std::size_t aliased_segment_size_in_pages) {
-            this->aliased_segment_fd = open("/dev/aliased", O_RDWR);
+        SpeculativePageAllocator() {
+            this->aliased_segment_fd = open(aliased_segment_path, O_RDWR);
             if (this->aliased_segment_fd == -1) {
                 osprey_fail_perror("open");
             }
@@ -403,7 +404,7 @@ namespace osprey::lib {
     static std::unique_ptr<PageAllocator> create_page_allocator() {
         const Environment& env = Environment::get();
         if (env.is_speculative_mode()) {
-            return std::make_unique<SpeculativePageAllocator>(env.get_aliased_segment_size());
+            return std::make_unique<SpeculativePageAllocator>();
         } else {
             return std::make_unique<RegularPageAllocator>();
         }

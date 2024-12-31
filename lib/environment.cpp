@@ -80,7 +80,6 @@ namespace osprey::lib {
 
     Environment::Environment() {
         this->mode = detect_mode();
-        this->aliased_segment_size = detect_unsigned_integer<std::size_t>("OSPREY_ALIASED_SEGMENT_SIZE");
         this->window_size = detect_unsigned_integer<std::size_t>("OSPREY_WINDOW_SIZE");
         this->tracing_algorithm = detect_tracing_algorithm();
         this->mem_limit_low = detect_unsigned_integer<std::size_t>("OSPREY_MEM_LIMIT_LOW");
