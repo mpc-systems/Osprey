@@ -135,7 +135,7 @@ namespace osprey::lib {
         }
 
     protected:
-        void create_anonymous_mapping() {
+        void create_anonymous_mapping(int aliased_segment_fd = -1) {
             /*
              * Reserve the entire mapping up front. Guarantees that the
              * kernel won't use this part of the address space to satisfy
@@ -143,9 +143,10 @@ namespace osprey::lib {
              *
              * We need MAP_SHARED for userfaultfd to work.
              */
-            this->memory_region = mmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
-                                       content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
-                                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
+            this->memory_region =
+                mmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
+                     content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, aliased_segment_fd, 0);
             if (this->memory_region == MAP_FAILED) {
                 osprey_fail_perror("mmap");
             }
@@ -187,12 +188,6 @@ namespace osprey::lib {
         void* allocate_pages(std::size_t num_pages) override {
             void* rv = reinterpret_cast<void*>(this->next_page_to_allocate);
 
-            // void* result = mmap(reinterpret_cast<void*>(this->next_page_to_allocate), num_pages * page_size,
-            //                     PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
-            // if (result == MAP_FAILED) {
-            //     osprey_fail_perror("allocate_regular_page -> mmap");
-            // }
-            // assert(result == reinterpret_cast<void*>(this->next_page_to_allocate));
             this->next_page_to_allocate += num_pages * page_size;
 
             if (this->watcher != nullptr) {
@@ -325,33 +320,12 @@ namespace osprey::lib {
 
     class SpeculativePageAllocator final : public PageAllocator {
     public:
-        SpeculativePageAllocator(std::size_t aliased_segment_size_in_pages)
-            : aliased_segment_size_in_bytes(aliased_segment_size_in_pages * page_size),
-              next_segment_to_allocate(this->next_page_to_allocate) {
-            this->create_anonymous_mapping();
-
-            if (this->aliased_segment_size_in_bytes != 0) {
-                this->aliased_segment_fd = memfd_create("osprey_aliased_page", 0);
-                if (this->aliased_segment_fd == -1) {
-                    osprey_fail_perror("memfd_create");
-                }
-
-                /*
-                 * Has to be a shared-memory mapping for userfaultfd, yet a file-backed mapping
-                 * for madvise(MADV_PAGEOUT). This is the remaining solution.
-                 */
-                // this->aliased_segment_fd = open("/dev/shm", O_TMPFILE | O_RDWR, S_IRUSR | S_IWUSR);
-                // if (this->aliased_segment_fd == -1) {
-                //     osprey_fail_perror("open(\".\", O_TMPFILE | O_RDWR, S_IRUSR | S_IWUSR)");
-                // }
-
-                int rv = ftruncate(this->aliased_segment_fd, this->aliased_segment_size_in_bytes);
-                if (rv != 0) {
-                    osprey_fail_perror("ftruncate");
-                }
-            } else {
-                this->aliased_segment_fd = -1;
+        SpeculativePageAllocator(std::size_t aliased_segment_size_in_pages) {
+            this->aliased_segment_fd = open("/dev/aliased", O_RDWR);
+            if (this->aliased_segment_fd == -1) {
+                osprey_fail_perror("open");
             }
+            this->create_anonymous_mapping(this->aliased_segment_fd);
 
             this->spawn_fault_handler_thread();
         }
@@ -368,22 +342,8 @@ namespace osprey::lib {
 
         void* allocate_pages(std::size_t num_pages) override {
             void* rv = reinterpret_cast<void*>(this->next_page_to_allocate);
-            std::uintptr_t old_brk = this->next_segment_to_allocate;
 
             this->next_page_to_allocate += num_pages * page_size;
-
-            if (this->aliased_segment_size_in_bytes != 0) {
-                while (this->next_segment_to_allocate < this->next_page_to_allocate) {
-                    void* result = mmap(reinterpret_cast<void*>(this->next_segment_to_allocate),
-                                        this->aliased_segment_size_in_bytes, PROT_READ | PROT_WRITE,
-                                        MAP_SHARED_VALIDATE | MAP_FIXED | MAP_NORESERVE, this->aliased_segment_fd, 0);
-                    if (result == MAP_FAILED) {
-                        osprey_fail_perror("allocate_aliased_page -> mmap");
-                    }
-                    assert(result == reinterpret_cast<void*>(this->next_segment_to_allocate));
-                    this->next_segment_to_allocate += this->aliased_segment_size_in_bytes;
-                }
-            }
 
             return rv;
         }
@@ -435,8 +395,6 @@ namespace osprey::lib {
         }
 
         int aliased_segment_fd;
-        std::size_t aliased_segment_size_in_bytes;
-        std::uintptr_t next_segment_to_allocate;
 
         std::thread fault_handler;
         int fault_handler_exit_fd;
