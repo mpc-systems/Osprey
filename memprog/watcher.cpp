@@ -150,25 +150,6 @@ namespace osprey::memprog {
             }
         }
 
-        for (std::size_t i = 0; i * sizeof(msgs[0]) != read_size; i++) {
-            struct uffd_msg& msg = msgs[i];
-
-            if (msg.event != UFFD_EVENT_PAGEFAULT) {
-                throw std::runtime_error("Unexpected userfaultfd event type: " +
-                                         std::to_string(static_cast<int>(msg.event)));
-            }
-
-            util::PageAddress page_address(msg.arg.pagefault.address);
-            if (msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_WRITE) {
-                page_address.mark_write_page_address();
-            }
-
-            if (dynamic_cast<Buffered3POProgrammer*>(&next_handler)) {
-                page_address.mark_asyncop_page_address();
-                next_handler.handle_access(page_address);
-            }
-        }
-
         this->total_uffd_latencies.finish_event();
 
         return false;
