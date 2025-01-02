@@ -483,8 +483,8 @@ namespace osprey::lib {
     }
 
     static void siguser1_handler(int signum) {
-        std::cerr << "Received SIGUSR1 from " << gettid() << " pause status: " << page_allocator->is_paused()
-                  << " program_tid: " << page_allocator->get_program_tid() << std::endl;
+        // std::cerr << "Received SIGUSR1 from " << gettid() << " pause status: " << page_allocator->is_paused()
+        //           << " program_tid: " << page_allocator->get_program_tid() << std::endl;
         if (signum == SIGUSR1) {
             if (gettid() == page_allocator->get_program_tid()) {
                 while (page_allocator->is_paused()) {
@@ -492,6 +492,6 @@ namespace osprey::lib {
                 }
             }
         }
-        std::cerr << "Resumed from SIGUSR1" << std::endl;
+        // std::cerr << "Resumed from SIGUSR1" << std::endl;
     }
 }

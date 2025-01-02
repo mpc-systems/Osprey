@@ -6,6 +6,7 @@
 char LICENSE[] SEC("license") = "Dual BSD/GPL";
 
 #define MAX_RB_ENTRIES 1024 * 1024 /* 1MB */
+#define mask_page_address(addr) ((addr) & 0x0000fffffffff000UL)
 
 const volatile int target_pid = 0;
 const volatile long wakeup_rb_size = 0;
@@ -63,7 +64,7 @@ int handle_tp(struct trace_event_raw_x86_exceptions *ctx)
 		return 0;
 	}
 
-	*page_address = ctx->address;
+	*page_address = mask_page_address(ctx->address);
 	*page_address |= (ctx->error_code & (1 << 1)) ? write_page_address : 0;
 	bpf_ringbuf_submit(page_address, get_flags());
 

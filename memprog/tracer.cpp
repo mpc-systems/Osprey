@@ -75,8 +75,8 @@ namespace osprey::memprog {
                 std::vector<struct iovec> ioves;
                 merge_pages(this->current_microset, ioves);
                 for (struct iovec& iov : ioves) {
-                    std::cerr << "madvise(0x" << std::hex << reinterpret_cast<uint64_t>(iov.iov_base) << ", "
-                              << iov.iov_len << ", MADV_DONTNEED)" << std::dec << std::endl;
+                    // std::cerr << "madvise(0x" << std::hex << reinterpret_cast<uint64_t>(iov.iov_base) << ", "
+                    //           << iov.iov_len << ", MADV_DONTNEED)" << std::dec << std::endl;
                     if (madvise(iov.iov_base, iov.iov_len, MADV_DONTNEED) == -1) {
                         throw std::system_error(errno, std::generic_category(), "madvise(MADV_DONTNEED)");
                     }
