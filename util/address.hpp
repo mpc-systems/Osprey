@@ -56,6 +56,9 @@ namespace osprey::util {
         PageAddress(std::uintptr_t page_address) : page_address_(page_address) {
         }
 
+        PageAddress(const PageAddress& other) : page_address_(other.page_address_) {
+        }
+
         static PageAddress make_invalid_page_address() {
             return PageAddress(invalid_page_address);
         }
@@ -148,7 +151,6 @@ namespace osprey::util {
             this->page_address_ |= asyncop_page_address;
         }
 
-    private:
         static constexpr const std::uintptr_t uintptr_unit = 1;
 
         static constexpr const std::uintptr_t invalid_page_address = uintptr_unit << 63;
@@ -161,6 +163,7 @@ namespace osprey::util {
         static constexpr const std::uintptr_t cleaned_page_address = uintptr_unit << 2;
         static constexpr const std::uintptr_t asyncop_page_address = uintptr_unit << 3;
 
+    private:
         std::uintptr_t get_page_address() const {
             return this->page_address_ & lib::page_base_mask & ((uintptr_unit << 48) - 1);
         }

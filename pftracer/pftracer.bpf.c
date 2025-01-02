@@ -13,6 +13,8 @@ const volatile long wakeup_rb_size = 0;
 const volatile long unsigned int page_address_start = 0;
 const volatile long unsigned int page_address_end = 0;
 
+const volatile long unsigned long write_page_address = 0;
+
 struct trace_entry {
 	short unsigned int type;
 	unsigned char flags;
@@ -62,7 +64,7 @@ int handle_tp(struct trace_event_raw_x86_exceptions *ctx)
 	}
 
 	*page_address = ctx->address;
-	*page_address |= ((!(!(ctx->error_code & (1 << 1)))) << 0);
+	*page_address |= (ctx->error_code & (1 << 1)) ? write_page_address : 0;
 	bpf_ringbuf_submit(page_address, get_flags());
 
 	return 0;

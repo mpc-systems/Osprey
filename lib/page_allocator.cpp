@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include <cassert>
+#include <csignal>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -49,6 +50,9 @@
 
 namespace osprey::lib {
     constexpr const char aliased_segment_path[] = "/dev/aliased";
+
+    static void siguser1_handler(int signum);
+
     static void check_page_size() {
         /* Sanity-check the page size. */
         long detected_page_size = sysconf(_SC_PAGESIZE);
@@ -133,6 +137,14 @@ namespace osprey::lib {
             } catch (std::system_error& se) {
                 osprey_fail(se.what());
             }
+        }
+
+        virtual bool is_paused() {
+            return false;
+        }
+
+        virtual int get_program_tid() {
+            return -1;
         }
 
     protected:
@@ -277,51 +289,11 @@ namespace osprey::lib {
         int fault_handler_exit_fd;
     };
 
-    static thread_local std::unique_ptr<memprog::AccessHandler> tracer;
-
-    static int process_pf_event(void* ctx, void* data, size_t data_sz) {
-        if (data_sz != sizeof(long unsigned int) || data == NULL) {
-            return 0;
-        }
-
-        if (tracer != nullptr) {
-            tracer->handle_access(util::PageAddress(reinterpret_cast<std::uintptr_t>(*(long unsigned int*) data)));
-        }
-
-        return 0;
-    }
-
-    static void collect_page_faults(std::size_t window_size, int target_pid, int exit_fd) {
-        struct pollfd poll_exit {
-            .fd = exit_fd, .events = POLLIN,
-        };
-
-        osprey::pftracer::PFTracerWrapper pftracer(window_size, content_oblivious_memory_region_base,
-                                                   content_oblivious_memory_region_size, target_pid, process_pf_event);
-
-        for (;;) {
-            int rv = poll(&poll_exit, 1, 0);
-            if (rv == -1) {
-                throw std::system_error(errno, std::generic_category(), "poll");
-            }
-
-            if (poll_exit.revents != 0) {
-                /* Exit signal */
-                goto exit;
-            }
-
-            if (pftracer.poll(100) < 0) {
-                throw std::system_error(errno, std::generic_category(), "ring_buffer__poll");
-            }
-        }
-
-    exit:
-        tracer->finish();
-    }
-
     class SpeculativePageAllocator final : public PageAllocator {
     public:
-        SpeculativePageAllocator() {
+        SpeculativePageAllocator() : paused(false), program_tid(gettid()) {
+            signal(SIGUSR1, siguser1_handler);
+
             this->aliased_segment_fd = open(aliased_segment_path, O_RDWR);
             if (this->aliased_segment_fd == -1) {
                 osprey_fail_perror("open");
@@ -349,11 +321,20 @@ namespace osprey::lib {
             return rv;
         }
 
+        bool is_paused() override {
+            return this->paused;
+        }
+
+        int get_program_tid() override {
+            return this->program_tid;
+        }
+
     private:
         void fault_handler_thread() {
             const Environment& env = Environment::get();
 
             try {
+                std::unique_ptr<memprog::AccessHandler> tracer;
                 memprog::NoOpSinkHandler no_op_handler;
                 memprog::OutputAccessHandler output_handler(memprog_fd, no_op_handler);
                 switch (env.get_tracing_algorithm()) {
@@ -370,7 +351,7 @@ namespace osprey::lib {
                     osprey_fail("unrecognized tracing algorithm");
                     break;
                 }
-                collect_page_faults(env.get_window_size(), getpid(), this->fault_handler_exit_fd);
+                collect_page_faults(std::move(tracer), env.get_window_size(), getpid(), this->fault_handler_exit_fd);
             } catch (std::system_error& se) {
                 osprey_fail(se.what());
             }
@@ -395,10 +376,59 @@ namespace osprey::lib {
             close(this->fault_handler_exit_fd);
         }
 
+        void collect_page_faults(std::unique_ptr<memprog::AccessHandler> tracer, std::size_t window_size,
+                                 int target_pid, int exit_fd) {
+            struct pollfd poll_exit {
+                .fd = exit_fd, .events = POLLIN,
+            };
+
+            osprey::pftracer::PFTracerWrapper pftracer(window_size, content_oblivious_memory_region_base,
+                                                       content_oblivious_memory_region_size, target_pid,
+                                                       [&tracer](util::PageAddress page_address) {
+                                                           tracer->handle_access(page_address);
+                                                       });
+
+            for (;;) {
+                int rv = poll(&poll_exit, 1, 0);
+                if (rv == -1) {
+                    throw std::system_error(errno, std::generic_category(), "poll");
+                }
+
+                if (poll_exit.revents != 0) {
+                    /* Exit signal */
+                    goto exit;
+                }
+
+                pftracer.consume_rb();
+                if (pftracer.get_queue_size() > window_size) {
+                    this->pause_program_thread();
+                }
+                pftracer.consume_queue();
+                this->unpause_program_thread();
+            }
+
+        exit:
+            tracer->finish();
+        }
+
+        void pause_program_thread() {
+            this->paused = true;
+            if (this->program_tid != -1) {
+                kill(this->program_tid, SIGUSR1);
+            }
+        }
+
+        void unpause_program_thread() {
+            this->paused = false;
+        }
+
         int aliased_segment_fd;
+        int fault_handler_exit_fd;
 
         std::thread fault_handler;
-        int fault_handler_exit_fd;
+
+        std::atomic<bool> paused;
+        std::atomic<int> program_tid;
     };
 
     static std::unique_ptr<PageAllocator> create_page_allocator() {
@@ -450,5 +480,18 @@ namespace osprey::lib {
             throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_UNPAUSE)");
         }
         ContentObliviousFaultWatcherPause::unpause_stats.finish_event();
+    }
+
+    static void siguser1_handler(int signum) {
+        std::cerr << "Received SIGUSR1 from " << gettid() << " pause status: " << page_allocator->is_paused()
+                  << " program_tid: " << page_allocator->get_program_tid() << std::endl;
+        if (signum == SIGUSR1) {
+            if (gettid() == page_allocator->get_program_tid()) {
+                while (page_allocator->is_paused()) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+            }
+        }
+        std::cerr << "Resumed from SIGUSR1" << std::endl;
     }
 }

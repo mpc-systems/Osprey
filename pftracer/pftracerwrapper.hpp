@@ -1,6 +1,7 @@
 #ifndef OSPREY_PFTRACER_PFTRACERWRAPPER_HPP_
 #define OSPREY_PFTRACER_PFTRACERWRAPPER_HPP_
 
+#include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -14,19 +15,35 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <iostream>
+#include <queue>
 #include <set>
 #include <system_error>
 #include <vector>
 
 #include "pftracer.skel.h"
+#include "util/address.hpp"
 
 namespace osprey::pftracer {
+    static thread_local std::queue<util::PageAddress> page_queue;
+
+    static int process_pf_event(void* ctx, void* data, size_t data_sz) {
+        if (data_sz != sizeof(long unsigned int) || data == NULL) {
+            return 0;
+        }
+
+        page_queue.push(util::PageAddress(*static_cast<long unsigned int*>(data)));
+
+        return 0;
+    }
+
     class PFTracerWrapper {
     public:
         PFTracerWrapper(std::size_t window_size, std::uintptr_t watch_address, std::size_t watch_size, int target_pid,
-                        ring_buffer_sample_fn sample_cb)
-            : window_size_(window_size), watch_address_(watch_address), watch_size_(watch_size) {
+                        std::function<void(util::PageAddress)> pg_addr_consumer)
+            : window_size_(window_size), watch_address_(watch_address), watch_size_(watch_size),
+              pg_addr_consumer_(pg_addr_consumer) {
             /* Set up libbpf errors and debug info callback */
             libbpf_set_print([](enum libbpf_print_level level, const char* format, va_list args) {
                 return vfprintf(stderr, format, args);
@@ -42,6 +59,7 @@ namespace osprey::pftracer {
             this->skel_->rodata->wakeup_rb_size = this->window_size_ * sizeof(uint64_t);
             this->skel_->rodata->page_address_start = this->watch_address_;
             this->skel_->rodata->page_address_end = this->watch_address_ + this->watch_size_;
+            this->skel_->rodata->write_page_address = util::PageAddress::write_page_address;
 
             /* Load & verify BPF programs */
             if (pftracer_bpf__load(this->skel_)) {
@@ -53,7 +71,7 @@ namespace osprey::pftracer {
                 throw std::system_error(errno, std::generic_category(), "pftracer_bpf__attach()");
             }
 
-            this->rb_ = ring_buffer__new(bpf_map__fd(this->skel_->maps.rb), sample_cb, NULL, NULL);
+            this->rb_ = ring_buffer__new(bpf_map__fd(this->skel_->maps.rb), process_pf_event, NULL, NULL);
             if (!this->rb_) {
                 throw std::system_error(errno, std::generic_category(), "ring_buffer__new()");
             }
@@ -64,8 +82,22 @@ namespace osprey::pftracer {
             pftracer_bpf__destroy(this->skel_);
         }
 
-        int poll(int timeout) {
-            return ring_buffer__poll(this->rb_, timeout);
+        int consume_rb() {
+            return ring_buffer__consume(this->rb_);
+        }
+
+        std::size_t get_queue_size() {
+            return page_queue.size();
+        }
+
+        std::size_t consume_queue() {
+            std::size_t count = 0;
+            while (!page_queue.empty()) {
+                this->pg_addr_consumer_(page_queue.front());
+                page_queue.pop();
+                count++;
+            }
+            return count;
         }
 
     private:
@@ -75,6 +107,8 @@ namespace osprey::pftracer {
 
         struct pftracer_bpf* skel_;
         struct ring_buffer* rb_;
+
+        std::function<void(util::PageAddress)> pg_addr_consumer_;
     };
 }
 
