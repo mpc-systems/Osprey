@@ -50,6 +50,8 @@
 
 namespace osprey::lib {
     constexpr const char aliased_segment_path[] = "/dev/aliased";
+    constexpr const int programmed_mode_core_id = 0;
+    constexpr const int speculative_mode_core_id = 1;
 
     static void siguser1_handler(int signum);
 
@@ -175,6 +177,16 @@ namespace osprey::lib {
             }
         }
 
+        void bind_to_core(int core_id) {
+            cpu_set_t cpuset;
+            CPU_ZERO(&cpuset);
+            CPU_SET(core_id, &cpuset);
+            if (sched_setaffinity(0, sizeof(cpuset), &cpuset) != 0) {
+                osprey_fail_perror("sched_setaffinity");
+            }
+            return;
+        }
+
         void* memory_region;
         std::uintptr_t next_page_to_allocate;
         std::unique_ptr<memprog::PageFaultWatcher> watcher;
@@ -183,6 +195,7 @@ namespace osprey::lib {
     class RegularPageAllocator final : public PageAllocator {
     public:
         RegularPageAllocator() {
+            this->bind_to_core(programmed_mode_core_id);
             this->create_anonymous_mapping();
 
             if (Environment::get().is_programmed_mode()) {
@@ -293,6 +306,7 @@ namespace osprey::lib {
     public:
         SpeculativePageAllocator() : paused(false), program_tid(gettid()) {
             signal(SIGUSR1, siguser1_handler);
+            this->bind_to_core(speculative_mode_core_id);
 
             this->aliased_segment_fd = open(aliased_segment_path, O_RDWR);
             if (this->aliased_segment_fd == -1) {
