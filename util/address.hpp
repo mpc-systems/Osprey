@@ -28,6 +28,7 @@
 #include <tuple>
 #include <vector>
 
+#include "lib/environment.hpp"
 #include "lib/page.hpp"
 
 namespace osprey::util {
@@ -61,6 +62,43 @@ namespace osprey::util {
         if (std::is_integral<T>::value) {
             *(volatile std::uint8_t*) &data = 0;
         }
+    }
+
+    template <typename>
+    struct is_tuple : std::false_type {};
+    template <typename... T>
+    struct is_tuple<std::tuple<T...>> : std::true_type {};
+
+    template <typename Type, typename Func>
+    inline void touch_or_execute(Type& data, Func&& func) {
+        // const static bool is_speculative = lib::Environment::get().is_speculative_mode();
+        if constexpr ((is_tuple<decltype(data)>::value)) {
+            if (true) {
+                std::apply(
+                    [](auto&&... args) {
+                        (touch(args), ...);
+                    },
+                    data);
+                return;
+            }
+        }
+        func(data);
+    }
+
+    template <typename Type, typename Func>
+    inline void touch_or_execute(const Type& data, Func&& func) {
+        // const static bool is_speculative = lib::Environment::get().is_speculative_mode();
+        if constexpr ((is_tuple<decltype(data)>::value)) {
+            if (true) {
+                std::apply(
+                    [](auto&&... args) {
+                        (touch(args), ...);
+                    },
+                    data);
+                return;
+            }
+        }
+        func(data);
     }
 
     class PageAddress {
