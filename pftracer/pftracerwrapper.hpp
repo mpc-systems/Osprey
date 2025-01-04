@@ -82,6 +82,10 @@ namespace osprey::pftracer {
             pftracer_bpf__destroy(this->skel_);
         }
 
+        int poll_rb(int timeout) {
+            return ring_buffer__poll(this->rb_, timeout);
+        }
+
         int consume_rb() {
             return ring_buffer__consume(this->rb_);
         }

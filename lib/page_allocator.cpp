@@ -399,6 +399,7 @@ namespace osprey::lib {
                     goto exit;
                 }
 
+                pftracer.poll_rb(1000);
                 pftracer.consume_rb();
                 if (pftracer.get_queue_size() > window_size) {
                     this->pause_program_thread();

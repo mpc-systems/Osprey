@@ -44,7 +44,7 @@ static __always_inline long get_flags() {
 		return 0;
 
 	sz = bpf_ringbuf_query(&rb, BPF_RB_AVAIL_DATA);
-	return sz >= wakeup_rb_size ? BPF_RB_FORCE_WAKEUP : BPF_RB_FORCE_WAKEUP;
+	return sz >= wakeup_rb_size ? BPF_RB_FORCE_WAKEUP : BPF_RB_NO_WAKEUP;
 }
 
 SEC("tp/exceptions/page_fault_user")
