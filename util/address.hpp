@@ -49,6 +49,20 @@ namespace osprey::util {
         std::vector<struct iovec> vectorized;
     };
 
+    template <typename T>
+    inline void touch(const T& data) {
+        if (std::is_integral<T>::value) {
+            *(const volatile std::uint8_t*) &data;
+        }
+    }
+
+    template <typename T>
+    inline void touch(T& data) {
+        if (std::is_integral<T>::value) {
+            *(volatile std::uint8_t*) &data = 0;
+        }
+    }
+
     class PageAddress {
     public:
         PageAddress() = delete;
