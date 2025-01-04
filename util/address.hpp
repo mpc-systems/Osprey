@@ -69,11 +69,12 @@ namespace osprey::util {
     template <typename... T>
     struct is_tuple<std::tuple<T...>> : std::true_type {};
 
+    const bool is_speculative = lib::Environment::get().is_speculative_mode();
+
 #define touch_or_execute(data, func)                                                                                   \
     {                                                                                                                  \
-        const static bool is_speculative = osprey::lib::Environment::get().is_speculative_mode();                      \
         if constexpr (osprey::util::is_tuple<decltype(data)>::value) {                                                 \
-            if (is_speculative) {                                                                                      \
+            if (osprey::util::is_speculative) {                                                                        \
                 std::apply(                                                                                            \
                     [](auto&&... args) {                                                                               \
                         (osprey::util::touch(args), ...);                                                              \
