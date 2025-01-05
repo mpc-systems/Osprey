@@ -150,24 +150,7 @@ namespace osprey::lib {
         }
 
     protected:
-        void create_anonymous_mapping(int aliased_segment_fd = -1) {
-            /*
-             * Reserve the entire mapping up front. Guarantees that the
-             * kernel won't use this part of the address space to satisfy
-             * any other allocation.
-             *
-             * We need MAP_SHARED for userfaultfd to work.
-             */
-            this->memory_region =
-                mmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
-                     content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
-                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, aliased_segment_fd, 0);
-            if (this->memory_region == MAP_FAILED) {
-                osprey_fail_perror("mmap");
-            }
-
-            assert(reinterpret_cast<std::uintptr_t>(this->memory_region) == content_oblivious_memory_region_base);
-        }
+        virtual void create_anonymous_mapping() = 0;
 
         void unmap_region() {
             int rv = munmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
@@ -228,6 +211,24 @@ namespace osprey::lib {
         }
 
     private:
+        void create_anonymous_mapping() override {
+            /*
+             * Reserve the entire mapping up front. Guarantees that the
+             * kernel won't use this part of the address space to satisfy
+             * any other allocation.
+             *
+             * We need MAP_SHARED for userfaultfd to work.
+             */
+            this->memory_region = mmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
+                                       content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
+                                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
+            if (this->memory_region == MAP_FAILED) {
+                osprey_fail_perror("mmap");
+            }
+
+            assert(reinterpret_cast<std::uintptr_t>(this->memory_region) == content_oblivious_memory_region_base);
+        }
+
         void fault_handler_thread() {
             const Environment& env = Environment::get();
 
@@ -307,13 +308,7 @@ namespace osprey::lib {
         SpeculativePageAllocator() : paused(false), program_tid(gettid()) {
             signal(SIGUSR1, siguser1_handler);
             this->bind_to_core(speculative_mode_core_id);
-
-            this->aliased_segment_fd = open(aliased_segment_path, O_RDWR);
-            if (this->aliased_segment_fd == -1) {
-                osprey_fail_perror("open");
-            }
-            this->create_anonymous_mapping(this->aliased_segment_fd);
-
+            this->create_anonymous_mapping();
             this->spawn_fault_handler_thread();
         }
 
@@ -344,6 +339,28 @@ namespace osprey::lib {
         }
 
     private:
+        void create_anonymous_mapping() override {
+            /*
+             * Reserve the entire mapping up front. Guarantees that the
+             * kernel won't use this part of the address space to satisfy
+             * any other allocation.
+             *
+             * We need MAP_SHARED for userfaultfd to work.
+             */
+            this->aliased_segment_fd = open(aliased_segment_path, O_RDWR);
+            if (this->aliased_segment_fd == -1) {
+                osprey_fail_perror("open");
+            }
+            this->memory_region = mmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
+                                       content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
+                                       MAP_SHARED | MAP_FIXED_NOREPLACE | MAP_NORESERVE, this->aliased_segment_fd, 0);
+            if (this->memory_region == MAP_FAILED) {
+                osprey_fail_perror("mmap");
+            }
+
+            assert(reinterpret_cast<std::uintptr_t>(this->memory_region) == content_oblivious_memory_region_base);
+        }
+
         void fault_handler_thread() {
             const Environment& env = Environment::get();
 
