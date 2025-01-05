@@ -96,12 +96,21 @@ void print_usage(const char* osprey_name, bool show_help_hint = true) {
 }
 
 void launch_speculative_process(SpeculativeProcessInfo& speculative_info, OspreyConfig& config,
-                                const osprey::util::Overlay* speculative_overlay) {
+                                const osprey::util::Overlay* speculative_overlay, int speculative_memprog_fd) {
     /* For communicating memory access patterns, etc. */
     int memprog_fds[2];
-    if (pipe(memprog_fds) != 0) {
-        std::perror("pipe");
-        std::exit(EXIT_FAILURE);
+    if (speculative_memprog_fd == -1) {
+        if (pipe(memprog_fds) != 0) {
+            std::perror("pipe");
+            std::exit(EXIT_FAILURE);
+        }
+    } else {
+        memprog_fds[0] = speculative_memprog_fd;
+        memprog_fds[1] = dup(speculative_memprog_fd);
+        if (memprog_fds[1] == -1) {
+            std::perror("dup");
+            std::exit(EXIT_FAILURE);
+        }
     }
 
     /* For parent-child communication. */
@@ -213,39 +222,15 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
     }
 }
 
-void speculative_backing_thread_function(const OspreyConfig& config, const SpeculativeProcessInfo& speculative_info) {
-    std::ofstream trace_output_file;
-
-    osprey::memprog::NoOpSinkHandler no_op_handler;
-    std::unique_ptr<osprey::memprog::DebugAccessHandler> print_handler;
-    std::unique_ptr<osprey::memprog::OutputStreamAccessHandler> file_handler;
-
-    osprey::memprog::AccessHandler* extractor_next = &no_op_handler;
-    osprey::memprog::AccessHandler* file_next = &no_op_handler;
-
-    if (config.trace_to_stdout) {
-        print_handler = std::make_unique<osprey::memprog::DebugAccessHandler>("Trace", no_op_handler);
-
-        extractor_next = print_handler.get();
-        file_next = print_handler.get();
-    }
-
-    if (!config.trace_filepath.empty()) {
-        trace_output_file.open(config.trace_filepath, std::ios::out);
-        file_handler = std::make_unique<osprey::memprog::OutputStreamAccessHandler>(trace_output_file, *file_next);
-
-        extractor_next = file_handler.get();
-    }
-
-    osprey::memprog::read_accesses(speculative_info.child_memprog_fd, *extractor_next);
-
-    /* No more communication with the child is necessary. */
-    close(speculative_info.child_comm_fd);
-    close(speculative_info.child_memprog_fd);
-}
-
 int speculative_only(OspreyConfig& config) {
     SpeculativeProcessInfo speculative_info;
+
+    int speculative_memprog_fd = open(config.trace_filepath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (speculative_memprog_fd == -1) {
+        std::string error_string = "open(" + config.trace_filepath + ", O_RDONLY)";
+        std::perror(error_string.c_str());
+        return EXIT_FAILURE;
+    }
 
     /* Setup overlay for speculative process. */
     std::unique_ptr<osprey::util::Overlay> speculative_overlay;
@@ -253,14 +238,12 @@ int speculative_only(OspreyConfig& config) {
         speculative_overlay = osprey::util::Overlay::create_overlay();
     }
 
-    launch_speculative_process(speculative_info, config, speculative_overlay.get());
+    launch_speculative_process(speculative_info, config, speculative_overlay.get(), speculative_memprog_fd);
 
-    speculative_info.backing_thread = std::thread([&config, &speculative_info]() {
-        speculative_backing_thread_function(config, speculative_info);
-    });
-
-    /* Wait for the backing thread to exit. */
-    speculative_info.backing_thread.join();
+    if (close(speculative_memprog_fd) != 0) {
+        std::perror("close");
+        return EXIT_FAILURE;
+    }
 
     /* Now, reap the child. */
     {
@@ -501,7 +484,7 @@ int speculative_and_programmed(OspreyConfig& config) {
         speculative_overlay = osprey::util::Overlay::create_overlay();
     }
 
-    launch_speculative_process(speculative_info, config, speculative_overlay.get());
+    launch_speculative_process(speculative_info, config, speculative_overlay.get(), -1);
     launch_programmed_process(programmed_info, config, speculative_info.child_memprog_fd);
 
     /* No more communication with the speculative child is necessary. */
