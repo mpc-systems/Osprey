@@ -88,6 +88,13 @@ namespace osprey::util {
         }                                                                                                              \
     }
 
+#define OSPREY_TOUCH(data, write, ret, retval)                                                                         \
+    if (osprey::util::is_speculative) {                                                                                \
+        data.touch<write>();                                                                                           \
+        if (ret)                                                                                                       \
+            return retval;                                                                                             \
+    }
+
     class PageAddress {
     public:
         PageAddress() = delete;

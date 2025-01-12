@@ -412,6 +412,7 @@ namespace osprey::lib {
             struct pollfd poll_exit {
                 .fd = exit_fd, .events = POLLIN,
             };
+            std::size_t pf_counts = 0;
 
             osprey::pftracer::PFTracerWrapper pftracer(window_size, content_oblivious_memory_region_base,
                                                        content_oblivious_memory_region_size, target_pid,
@@ -435,11 +436,12 @@ namespace osprey::lib {
                 if (pftracer.get_queue_size() > window_size) {
                     this->pause_program_thread();
                 }
-                pftracer.consume_queue();
+                pf_counts += pftracer.consume_queue();
                 this->unpause_program_thread();
             }
 
         exit:
+            std::cerr << "Total page faults: " << pf_counts << std::endl;
             tracer->finish();
         }
 
