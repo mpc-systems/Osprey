@@ -20,6 +20,7 @@
 
 #include "memprog/handler.hpp"
 
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <boost/io/ios_state.hpp>
@@ -85,27 +86,52 @@ namespace osprey::memprog {
     }
 
     OutputAccessHandler::OutputAccessHandler(int output_fd, AccessHandler& next_handler)
-        : fd(output_fd), next(next_handler) {
+        : fd(output_fd), next(next_handler), buffered_accesses() {
     }
 
     void OutputAccessHandler::handle_access(util::PageAddress page_access) {
-        const char* page_access_bytes = reinterpret_cast<char*>(&page_access);
+        this->buffered_accesses.push(page_access);
 
         {
-            ssize_t written = 0;
-            do {
-                ssize_t rv = write(this->fd, &page_access_bytes[written], sizeof(page_access) - written);
-                if (rv < 0) {
+            util::PageAddress front_page_access = this->buffered_accesses.front();
+            ssize_t rv = write(this->fd, reinterpret_cast<void*>(&front_page_access), sizeof(front_page_access));
+            if (rv == sizeof(front_page_access)) {
+                this->buffered_accesses.pop();
+            } else if (rv < 0) {
+                if (errno != EAGAIN) {
                     throw std::system_error(errno, std::generic_category(), "write");
                 }
-                written += rv;
-            } while (written < sizeof(page_access));
+            } else {
+                throw std::runtime_error("Partial write");
+            }
         }
 
         this->next.handle_access(page_access);
     }
 
     void OutputAccessHandler::finish() {
+        std::cerr << "Finished in OutputAccessHandler" << std::endl;
+
+        int pipe_flag = fcntl(this->fd, F_GETFL);
+        if (pipe_flag == -1) {
+            throw std::system_error(errno, std::generic_category(), "fcntl");
+        }
+        if (fcntl(this->fd, F_SETFL, pipe_flag & ~O_NONBLOCK) == -1) {
+            throw std::system_error(errno, std::generic_category(), "fcntl");
+        }
+
+        while (!this->buffered_accesses.empty()) {
+            util::PageAddress front_page_access = this->buffered_accesses.front();
+            ssize_t rv = write(this->fd, reinterpret_cast<void*>(&front_page_access), sizeof(front_page_access));
+            if (rv == sizeof(front_page_access)) {
+                this->buffered_accesses.pop();
+            } else if (rv < 0) {
+                throw std::system_error(errno, std::generic_category(), "write");
+            } else {
+                throw std::runtime_error("Partial write");
+            }
+        }
+        std::cerr << "Finished emptying buffer in OutputAccessHandler" << std::endl;
         close(this->fd);
         this->next.finish();
     }

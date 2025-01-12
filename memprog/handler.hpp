@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <ostream>
+#include <queue>
 #include <string>
 
 #include "util/address.hpp"
@@ -67,6 +68,7 @@ namespace osprey::memprog {
 
     private:
         int fd;
+        std::queue<std::uintptr_t> buffered_accesses;
         AccessHandler& next;
     };
 

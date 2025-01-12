@@ -100,8 +100,8 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
     /* For communicating memory access patterns, etc. */
     int memprog_fds[2];
     if (speculative_memprog_fd == -1) {
-        if (pipe(memprog_fds) != 0) {
-            std::perror("pipe");
+        if (pipe2(memprog_fds, O_NONBLOCK) != 0) {
+            std::perror("pipe2");
             std::exit(EXIT_FAILURE);
         }
     } else {
