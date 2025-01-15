@@ -450,7 +450,8 @@ namespace osprey::memprog {
           key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
           reclaim_page_set_index(0), clean_page_set_index(1), prefault_page_set_index(3), prefetch_page_set_index(5),
           operate_page_sets(6, {util::PageAddress::make_initial_page_address(), {}}),
-          operating_page_set_size((lib::page_size >> 10) * this->batch_size * this->operate_page_sets.capacity()) {
+          operating_page_set_size((lib::page_size >> 10) * this->batch_size *
+                                  (prefetch_page_set_index - reclaim_page_set_index + 1)) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
