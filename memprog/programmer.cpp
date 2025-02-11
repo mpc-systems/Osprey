@@ -589,19 +589,27 @@ namespace osprey::memprog {
         this->key_page_address = this->prefault_page_set().first;
     }
 
+    bool is_skipped_page_address(util::PageAddress page_access) {
+        return page_access.is_invalid_page_address();
+    }
+
     void Buffered3POProgrammer::process_prefetch_page_set(std::map<std::string, std::any> args) {
+        if (is_skipped_page_address(this->prefetch_page_set().first)) {
+            return;
+        }
         std::vector<struct iovec> iovecs;
         merge_pages(this->prefetch_page_set().second, iovecs);
         for (struct iovec& iov : iovecs) {
             this->prefetch_pages(reinterpret_cast<std::uintptr_t>(iov.iov_base), iov.iov_len);
         }
-        if (!this->prefetch_page_set().first.is_invalid_page_address()) {
-            this->prefetch_pages(static_cast<std::uintptr_t>(this->prefetch_page_set().first), lib::page_size);
-        }
+        this->prefetch_pages(static_cast<std::uintptr_t>(this->prefetch_page_set().first), lib::page_size);
         this->prefetch_page_set().first.mark_prefetched_page_address();
     }
 
     void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) {
+        if (is_skipped_page_address(this->prefault_page_set().first)) {
+            return;
+        }
         util::PageAddress page_access = any_cast<util::PageAddress>(args.at("page_access"));
         std::vector<std::pair<bool, struct iovec>> iovecs;
         std::set<util::PageAddress> page_set = this->prefault_page_set().second;
@@ -618,6 +626,9 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_clean_page_set(std::map<std::string, std::any> args) {
+        if (is_skipped_page_address(this->clean_page_set().first)) {
+            return;
+        }
         std::size_t rss_kb = any_cast<std::size_t>(args.at("rss_kb"));
         if (rss_kb < std::max(this->operating_page_set_size, this->mem_limit_low)) {
             return;
@@ -640,11 +651,12 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_reclaim_page_set(std::map<std::string, std::any> args) {
-        std::size_t rss_kb = any_cast<std::size_t>(args.at("rss_kb"));
-        if (rss_kb < std::max(this->operating_page_set_size, this->mem_limit_low)) {
+        if (is_skipped_page_address(this->reclaim_page_set().first) ||
+            !this->clean_page_set().first.is_cleaned_page_address()) {
             return;
         }
-        if (!this->reclaim_page_set().first.is_cleaned_page_address()) {
+        std::size_t rss_kb = any_cast<std::size_t>(args.at("rss_kb"));
+        if (rss_kb < std::max(this->operating_page_set_size, this->mem_limit_low)) {
             return;
         }
         std::vector<std::pair<bool, struct iovec>> iovecs;
