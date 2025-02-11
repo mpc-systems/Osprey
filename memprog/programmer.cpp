@@ -487,7 +487,7 @@ namespace osprey::memprog {
         }
     }
 
-    std::size_t Buffered3POProgrammer::is_prefaulted_uncleaned_page_address(util::PageAddress page_access) const {
+    std::size_t Buffered3POProgrammer::is_uncleaned_page_address(util::PageAddress page_access) const {
         std::size_t prefaulted_uncleaned_page_set_num = this->prefault_page_set_index - this->clean_page_set_index;
         for (std::size_t i = this->clean_page_set_index + 1; i < this->operate_page_sets.capacity(); i++) {
             if (this->operate_page_sets[i].second.find(page_access) != this->operate_page_sets[i].second.end()) {
@@ -522,7 +522,7 @@ namespace osprey::memprog {
                 page_address.mark_invalid_page_address();
                 continue;
             }
-            if (this->is_prefaulted_uncleaned_page_address(page_address) != std::numeric_limits<std::size_t>::max()) {
+            if (this->is_uncleaned_page_address(page_address) != std::numeric_limits<std::size_t>::max()) {
                 page_address.mark_invalid_page_address();
                 continue;
             }
