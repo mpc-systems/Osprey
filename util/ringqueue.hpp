@@ -18,8 +18,8 @@ namespace osprey::util {
 
         RingQueue& operator=(const RingQueue& other) = delete;
 
-        T&& push(T&& value) {
-            T&& ret = std::move(this->data_[this->index_]);
+        T push(T&& value) {
+            T ret = std::move(this->data_[this->index_]);
             this->data_[this->index_] = std::move(value);
             this->index_ = (this->index_ + 1) % this->capacity_;
             return std::move(ret);

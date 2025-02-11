@@ -448,10 +448,8 @@ namespace osprey::memprog {
         : BufferedProgrammer(target_pid, trace_fd, prefetch_batch_size * 4, print_stats), mem_limit_low(mem_limit_low),
           mem_limit_high(mem_limit_high), mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
           key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
-          reclaim_page_set_index(0), clean_page_set_index(1), prefault_page_set_index(3), prefetch_page_set_index(5),
-          operate_page_sets(6, {util::PageAddress::make_initial_page_address(), {}}),
-          operating_page_set_size((lib::page_size >> 10) * this->batch_size *
-                                  (prefetch_page_set_index - reclaim_page_set_index + 1)) {
+          swapout_page_buffer(), swapin_page_sets(3, {util::PageAddress::make_initial_page_address(), {}}),
+          swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -465,36 +463,33 @@ namespace osprey::memprog {
 
     bool Buffered3POProgrammer::check_future_key_page_address(util::PageAddress page_access) {
         bool is_future_key_page_address = false;
-        for (std::size_t i = this->prefault_page_set_index + 1; i < this->operate_page_sets.capacity(); i++) {
-            if (this->operate_page_sets[i].first == page_access) {
-                this->operate_page_sets[i].first.mark_invalid_page_address();
-                this->operate_page_sets[i].first.mark_skipped_page_address();
+        for (std::size_t i = 1; i < this->swapin_page_sets.capacity(); i++) {
+            if (this->swapin_page_sets[i].first == page_access) {
+                this->swapin_page_sets[i].first.mark_invalid_page_address();
+                this->swapin_page_sets[i].first.mark_skipped_page_address();
                 is_future_key_page_address = true;
             }
         }
         return is_future_key_page_address;
     }
 
-    void Buffered3POProgrammer::exclude_future_accesses(std::set<util::PageAddress>& page_set,
-                                                        std::size_t future_page_set_start_index,
-                                                        std::size_t future_page_set_end_index) {
+    void Buffered3POProgrammer::exclude_future_accesses(std::set<util::PageAddress>& page_set) {
         std::set<util::PageAddress> tmp_page_set;
-        for (std::size_t i = future_page_set_start_index; i < future_page_set_end_index; i++) {
-            std::set_difference(page_set.begin(), page_set.end(), this->operate_page_sets[i].second.begin(),
-                                this->operate_page_sets[i].second.end(),
+        for (std::size_t i = 0; i < this->swapin_page_sets.capacity(); i++) {
+            std::set_difference(page_set.begin(), page_set.end(), this->swapin_page_sets[i].second.begin(),
+                                this->swapin_page_sets[i].second.end(),
                                 std::inserter(tmp_page_set, tmp_page_set.begin()));
             page_set = std::move(tmp_page_set);
         }
     }
 
-    std::size_t Buffered3POProgrammer::is_uncleaned_page_address(util::PageAddress page_access) const {
-        std::size_t prefaulted_uncleaned_page_set_num = this->prefault_page_set_index - this->clean_page_set_index;
-        for (std::size_t i = this->clean_page_set_index + 1; i < this->operate_page_sets.capacity(); i++) {
-            if (this->operate_page_sets[i].second.find(page_access) != this->operate_page_sets[i].second.end()) {
-                return i;
+    bool Buffered3POProgrammer::is_uncleaned_page_address(util::PageAddress page_access) const {
+        for (std::size_t i = 0; i < this->swapin_page_sets.capacity(); i++) {
+            if (this->swapin_page_sets[i].second.find(page_access) != this->swapin_page_sets[i].second.end()) {
+                return true;
             }
         }
-        return std::numeric_limits<std::size_t>::max();
+        return this->swapout_page_buffer.find(page_access) != this->swapout_page_buffer.end();
     }
 
     std::size_t Buffered3POProgrammer::handle_mem_overmax() {
@@ -522,7 +517,7 @@ namespace osprey::memprog {
                 page_address.mark_invalid_page_address();
                 continue;
             }
-            if (this->is_uncleaned_page_address(page_address) != std::numeric_limits<std::size_t>::max()) {
+            if (this->is_uncleaned_page_address(page_address)) {
                 page_address.mark_invalid_page_address();
                 continue;
             }
@@ -568,7 +563,17 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::update_operate_page_sets(util::PageAddress page_access) {
-        this->operate_page_sets.push(std::move(this->generate_page_set()));
+        std::pair<util::PageAddress, std::set<util::PageAddress>> swapined_page_set =
+            std::move(this->swapin_page_sets.push(std::move(this->generate_page_set())));
+        this->swapout_page_buffer.insert(swapined_page_set.second.begin(), swapined_page_set.second.end());
+        // TODO: Inplement swapout_page_sets selection
+        std::set<util::PageAddress> swapout_page_set;
+        for (std::size_t i = 0; i<this->batch_size&& this->swapout_page_buffer.size()> 0; i++) {
+            util::PageAddress page_address = *this->swapout_page_buffer.begin();
+            this->swapout_page_buffer.erase(this->swapout_page_buffer.begin());
+            swapout_page_set.insert(page_address);
+        }
+        this->swapout_page_sets.push({util::PageAddress(0), swapout_page_set});
 
         if (this->prefault_page_set().first == page_access) {
             this->prefault_page_set().first.mark_invalid_page_address();
@@ -589,12 +594,8 @@ namespace osprey::memprog {
         this->key_page_address = this->prefault_page_set().first;
     }
 
-    bool is_skipped_page_address(util::PageAddress page_access) {
-        return page_access.is_invalid_page_address();
-    }
-
     void Buffered3POProgrammer::process_prefetch_page_set(std::map<std::string, std::any> args) {
-        if (is_skipped_page_address(this->prefetch_page_set().first)) {
+        if (this->prefetch_page_set().first.is_invalid_page_address()) {
             return;
         }
         std::vector<struct iovec> iovecs;
@@ -607,7 +608,7 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) {
-        if (is_skipped_page_address(this->prefault_page_set().first)) {
+        if (this->prefault_page_set().first.is_invalid_page_address()) {
             return;
         }
         util::PageAddress page_access = any_cast<util::PageAddress>(args.at("page_access"));
@@ -626,22 +627,22 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_clean_page_set(std::map<std::string, std::any> args) {
-        if (is_skipped_page_address(this->clean_page_set().first)) {
+        if (this->clean_page_set().first.is_invalid_page_address()) {
             return;
         }
         std::size_t rss_kb = any_cast<std::size_t>(args.at("rss_kb"));
-        if (rss_kb < std::max(this->operating_page_set_size, this->mem_limit_low)) {
+        if (rss_kb < this->mem_limit_low) {
             return;
         }
         std::vector<std::pair<bool, struct iovec>> iovecs;
         std::set<util::PageAddress> page_set = this->clean_page_set().second;
-        this->exclude_future_accesses(page_set, this->prefault_page_set_index, this->operate_page_sets.capacity());
+        this->exclude_future_accesses(page_set);
         if (page_set.empty()) {
             return;
         }
         merge_pages_rw(page_set, iovecs);
         for (std::pair<bool, struct iovec>& iov : iovecs) {
-            if (iov.first && rss_kb < std::max(this->operating_page_set_size, this->mem_limit_high)) {
+            if (iov.first && rss_kb < this->mem_limit_high) {
                 continue;
             }
             this->clean_pages(reinterpret_cast<std::uintptr_t>(iov.second.iov_base), iov.second.iov_len);
@@ -651,18 +652,18 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::process_reclaim_page_set(std::map<std::string, std::any> args) {
-        if (is_skipped_page_address(this->reclaim_page_set().first) ||
+        if (this->reclaim_page_set().first.is_invalid_page_address() ||
             !this->clean_page_set().first.is_cleaned_page_address()) {
             return;
         }
         std::size_t rss_kb = any_cast<std::size_t>(args.at("rss_kb"));
-        if (rss_kb < std::max(this->operating_page_set_size, this->mem_limit_low)) {
+        if (rss_kb < this->mem_limit_low) {
             return;
         }
         std::vector<std::pair<bool, struct iovec>> iovecs;
         merge_pages_rw(this->reclaim_page_set().second, iovecs);
         for (std::pair<bool, struct iovec>& iov : iovecs) {
-            if (iov.first && rss_kb < std::max(this->operating_page_set_size, this->mem_limit_high)) {
+            if (iov.first && rss_kb < this->mem_limit_high) {
                 continue;
             }
             this->reclaim_pages(reinterpret_cast<std::uintptr_t>(iov.second.iov_base), iov.second.iov_len);
@@ -710,8 +711,9 @@ namespace osprey::memprog {
                 this->reclaim_latencies.start_event();
                 this->process_reclaim_page_set({{"rss_kb", rss_kb}});
                 this->reclaim_latencies.finish_event();
-            } while (this->key_page_address.is_invalid_page_address() &&
-                     this->key_page_address.is_skipped_page_address());
+            } while (
+                this->key_page_address.is_invalid_page_address() &&
+                (this->key_page_address.is_skipped_page_address() || this->key_page_address.is_initial_page_address()));
         } else {
             // std::cerr << "key page address 0x" << std::hex << this->key_page_address << " does not match page access
             // 0x"

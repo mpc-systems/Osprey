@@ -125,52 +125,47 @@ namespace osprey::memprog {
         /* If true, done processing the entire trace. */
         bool programming_complete;
 
-        util::RingQueue<std::pair<util::PageAddress, std::set<util::PageAddress>>> operate_page_sets;
+        std::set<util::PageAddress> swapout_page_buffer;
 
-        const std::size_t reclaim_page_set_index;
-        const std::size_t clean_page_set_index;
-        const std::size_t prefault_page_set_index;
-        const std::size_t prefetch_page_set_index;
-
-        const std::size_t operating_page_set_size;
+        util::RingQueue<std::pair<util::PageAddress, std::set<util::PageAddress>>> swapin_page_sets;
+        util::RingQueue<std::pair<util::PageAddress, std::set<util::PageAddress>>> swapout_page_sets;
 
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() {
-            return this->operate_page_sets[this->prefetch_page_set_index];
+            return this->swapin_page_sets[this->swapin_page_sets.capacity() - 1];
         }
 
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() {
-            return this->operate_page_sets[this->prefault_page_set_index];
+            return this->swapin_page_sets[0];
         }
 
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& clean_page_set() {
-            return this->operate_page_sets[this->clean_page_set_index];
+            return this->swapout_page_sets[this->swapout_page_sets.capacity() - 1];
         }
 
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& reclaim_page_set() {
-            return this->operate_page_sets[this->reclaim_page_set_index];
+            return this->swapout_page_sets[0];
         }
 
         inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() const {
-            return this->operate_page_sets[this->prefetch_page_set_index];
+            return this->swapin_page_sets[this->swapin_page_sets.capacity() - 1];
         }
 
         inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() const {
-            return this->operate_page_sets[this->prefault_page_set_index];
+            return this->swapin_page_sets[0];
         }
 
         inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& clean_page_set() const {
-            return this->operate_page_sets[this->clean_page_set_index];
+            return this->swapout_page_sets[this->swapout_page_sets.capacity() - 1];
         }
 
         inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& reclaim_page_set() const {
-            return this->operate_page_sets[this->reclaim_page_set_index];
+            return this->swapout_page_sets[0];
         }
 
         std::size_t handle_mem_overmax();
         bool check_future_key_page_address(util::PageAddress page_access);
-        void exclude_future_accesses(std::set<util::PageAddress>& page_set, std::size_t future_page_set_start_index,
-                                     std::size_t future_page_set_end_index);
-        std::size_t is_uncleaned_page_address(util::PageAddress page_access) const;
+        void exclude_future_accesses(std::set<util::PageAddress>& page_set);
+        bool is_uncleaned_page_address(util::PageAddress page_access) const;
 
         bool invalid_page_set(const std::pair<util::PageAddress, std::set<util::PageAddress>>& page_set) const;
         void invalidate_page_set(std::pair<util::PageAddress, std::set<util::PageAddress>>& page_set);
