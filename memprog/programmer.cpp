@@ -562,18 +562,10 @@ namespace osprey::memprog {
         return {unmap_page_address.first, page_set};
     }
 
-    void Buffered3POProgrammer::update_operate_page_sets(util::PageAddress page_access) {
+    void Buffered3POProgrammer::update_swapin_page_sets(util::PageAddress page_access) {
         std::pair<util::PageAddress, std::set<util::PageAddress>> swapined_page_set =
             std::move(this->swapin_page_sets.push(std::move(this->generate_page_set())));
         this->swapout_page_buffer.insert(swapined_page_set.second.begin(), swapined_page_set.second.end());
-        // TODO: Inplement swapout_page_sets selection
-        std::set<util::PageAddress> swapout_page_set;
-        for (std::size_t i = 0; i<this->batch_size&& this->swapout_page_buffer.size()> 0; i++) {
-            util::PageAddress page_address = *this->swapout_page_buffer.begin();
-            this->swapout_page_buffer.erase(this->swapout_page_buffer.begin());
-            swapout_page_set.insert(page_address);
-        }
-        this->swapout_page_sets.push({util::PageAddress(0), swapout_page_set});
 
         if (this->prefault_page_set().first == page_access) {
             this->prefault_page_set().first.mark_invalid_page_address();
@@ -592,6 +584,17 @@ namespace osprey::memprog {
         }
 
         this->key_page_address = this->prefault_page_set().first;
+    }
+
+    void Buffered3POProgrammer::update_swapout_page_sets(util::PageAddress page_access) {
+        // TODO: Inplement swapout_page_sets selection
+        std::set<util::PageAddress> swapout_page_set;
+        for (std::size_t i = 0; i<this->batch_size&& this->swapout_page_buffer.size()> 0; i++) {
+            util::PageAddress page_address = *this->swapout_page_buffer.begin();
+            this->swapout_page_buffer.erase(this->swapout_page_buffer.begin());
+            swapout_page_set.insert(page_address);
+        }
+        this->swapout_page_sets.push({util::PageAddress(0), swapout_page_set});
     }
 
     void Buffered3POProgrammer::process_prefetch_page_set(std::map<std::string, std::any> args) {
@@ -693,7 +696,7 @@ namespace osprey::memprog {
         if (this->key_page_address.is_initial_page_address() || this->key_page_address == page_access) {
             do {
                 this->update_page_set_latencies.start_event();
-                this->update_operate_page_sets(page_access);
+                this->update_swapin_page_sets(page_access);
                 this->update_page_set_latencies.finish_event();
 
                 this->prefetch_latencies.start_event();
@@ -703,6 +706,10 @@ namespace osprey::memprog {
                 this->prefault_latencies.start_event();
                 this->process_prefault_page_set({{"page_access", page_access}});
                 this->prefault_latencies.finish_event();
+
+                this->update_page_set_latencies.start_event();
+                this->update_swapout_page_sets(page_access);
+                this->update_page_set_latencies.finish_event();
 
                 this->clean_latencies.start_event();
                 this->process_clean_page_set({{"rss_kb", rss_kb}});
