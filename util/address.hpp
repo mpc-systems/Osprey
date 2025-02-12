@@ -105,6 +105,10 @@ namespace osprey::util {
         PageAddress(const PageAddress& other) : page_address_(other.page_address_) {
         }
 
+        static PageAddress make_empty_page_address() {
+            return PageAddress(0);
+        }
+
         static PageAddress make_invalid_page_address() {
             return PageAddress(invalid_page_address);
         }

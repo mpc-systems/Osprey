@@ -39,6 +39,7 @@
 #include "memprog/handler.hpp"
 #include "memprog/watcher.hpp"
 #include "util/address.hpp"
+#include "util/fifoset.hpp"
 #include "util/ringqueue.hpp"
 #include "util/stats.hpp"
 
@@ -125,7 +126,8 @@ namespace osprey::memprog {
         /* If true, done processing the entire trace. */
         bool programming_complete;
 
-        std::set<util::PageAddress> swapout_page_buffer;
+        util::FIFOSet<util::PageAddress> swapout_read_page_buffer;
+        util::FIFOSet<util::PageAddress> swapout_write_page_buffer;
 
         util::RingQueue<std::pair<util::PageAddress, std::set<util::PageAddress>>> swapin_page_sets;
         util::RingQueue<std::pair<util::PageAddress, std::set<util::PageAddress>>> swapout_page_sets;
@@ -177,8 +179,8 @@ namespace osprey::memprog {
 
         std::pair<util::PageAddress, std::set<util::PageAddress>> get_unmap_page_address();
         std::pair<util::PageAddress, std::set<util::PageAddress>> generate_page_set();
-        void update_swapin_page_sets(util::PageAddress page_access);
-        void update_swapout_page_sets(util::PageAddress page_access);
+        void update_swapin_page_sets(std::map<std::string, std::any> args);
+        void update_swapout_page_sets(std::map<std::string, std::any> args);
     };
 }
 
