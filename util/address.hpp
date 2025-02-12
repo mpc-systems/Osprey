@@ -32,69 +32,6 @@
 #include "lib/page.hpp"
 
 namespace osprey::util {
-    class AddressVectorizer {
-    public:
-        AddressVectorizer(std::size_t initial_capacity = 1024);
-
-        bool add_range(void* address, std::size_t length);
-
-        inline std::tuple<const struct iovec*, std::size_t> get_vector() const {
-            return std::make_tuple(this->vectorized.data(), this->vectorized.size());
-        }
-
-        inline void clear() {
-            this->vectorized.clear();
-        }
-
-    private:
-        std::vector<struct iovec> vectorized;
-    };
-
-    template <typename T>
-    inline void touch(const T& data) {
-        if (std::is_integral<T>::value) {
-            *(const volatile std::uint8_t*) &data;
-        }
-    }
-
-    template <typename T>
-    inline void touch(T& data) {
-        if (std::is_integral<T>::value) {
-            *(volatile std::uint8_t*) &data = 0;
-        }
-    }
-
-    template <typename>
-    struct is_tuple : std::false_type {};
-    template <typename... T>
-    struct is_tuple<std::tuple<T...>> : std::true_type {};
-
-    const bool is_speculative = lib::Environment::get().is_speculative_mode();
-
-#define touch_or_execute(data, func)                                                                                   \
-    {                                                                                                                  \
-        if constexpr (osprey::util::is_tuple<decltype(data)>::value) {                                                 \
-            if (osprey::util::is_speculative) {                                                                        \
-                std::apply(                                                                                            \
-                    [](auto&&... args) {                                                                               \
-                        (osprey::util::touch(args), ...);                                                              \
-                    },                                                                                                 \
-                    data);                                                                                             \
-            } else {                                                                                                   \
-                func(data);                                                                                            \
-            }                                                                                                          \
-        } else {                                                                                                       \
-            func(data);                                                                                                \
-        }                                                                                                              \
-    }
-
-#define OSPREY_TOUCH(data, write, ret, retval)                                                                         \
-    if (osprey::util::is_speculative) {                                                                                \
-        data.touch<write>();                                                                                           \
-        if (ret)                                                                                                       \
-            return retval;                                                                                             \
-    }
-
     class PageAddress {
     public:
         PageAddress() = delete;
@@ -213,13 +150,98 @@ namespace osprey::util {
         static constexpr const std::uintptr_t cleaned_page_address = uintptr_unit << 2;
         static constexpr const std::uintptr_t asyncop_page_address = uintptr_unit << 3;
 
+        static std::uintptr_t mask_page_address(std::uintptr_t page_address) {
+            return page_address & lib::page_base_mask & ((uintptr_unit << 48) - 1);
+        }
+
     private:
         std::uintptr_t get_page_address() const {
-            return this->page_address_ & lib::page_base_mask & ((uintptr_unit << 48) - 1);
+            return PageAddress::mask_page_address(this->page_address_);
         }
 
         std::uintptr_t page_address_;
     };
+}
+
+namespace osprey::lib {
+    void content_oblivious_record_access(util::PageAddress page_address);
+}
+
+namespace osprey::util {
+    class AddressVectorizer {
+    public:
+        AddressVectorizer(std::size_t initial_capacity = 1024);
+
+        bool add_range(void* address, std::size_t length);
+
+        inline std::tuple<const struct iovec*, std::size_t> get_vector() const {
+            return std::make_tuple(this->vectorized.data(), this->vectorized.size());
+        }
+
+        inline void clear() {
+            this->vectorized.clear();
+        }
+
+    private:
+        std::vector<struct iovec> vectorized;
+    };
+
+    inline void record_access_range(const std::vector<std::pair<std::uintptr_t, std::size_t>>& accesses, bool write) {
+        for (std::pair<std::uintptr_t, std::size_t> access : accesses) {
+            for (std::uintptr_t i = access.first; i < access.first + access.second; i += lib::page_size) {
+                PageAddress page_address(PageAddress::mask_page_address(i));
+                if (write) {
+                    page_address.mark_write_page_address();
+                }
+                lib::content_oblivious_record_access(page_address);
+            }
+        }
+    }
+
+    template <typename T>
+    inline void touch(const T& data) {
+        if (std::is_integral<T>::value) {
+            *(const volatile std::uint8_t*) &data;
+        }
+    }
+
+    template <typename T>
+    inline void touch(T& data) {
+        if (std::is_integral<T>::value) {
+            *(volatile std::uint8_t*) &data = 0;
+        }
+    }
+
+    template <typename>
+    struct is_tuple : std::false_type {};
+    template <typename... T>
+    struct is_tuple<std::tuple<T...>> : std::true_type {};
+
+    const bool is_speculative = lib::Environment::get().is_speculative_mode();
+
+#define touch_or_execute(data, func)                                                                                   \
+    {                                                                                                                  \
+        if constexpr (osprey::util::is_tuple<decltype(data)>::value) {                                                 \
+            if (osprey::util::is_speculative) {                                                                        \
+                std::apply(                                                                                            \
+                    [](auto&&... args) {                                                                               \
+                        (osprey::util::touch(args), ...);                                                              \
+                    },                                                                                                 \
+                    data);                                                                                             \
+            } else {                                                                                                   \
+                func(data);                                                                                            \
+            }                                                                                                          \
+        } else {                                                                                                       \
+            func(data);                                                                                                \
+        }                                                                                                              \
+    }
+
+#define OSPREY_TOUCH(data, write, ret, retval)                                                                         \
+    if (osprey::util::is_speculative) {                                                                                \
+        osprey::util::record_access_range(data.get_memory_layout(), write);                                            \
+        if (ret)                                                                                                       \
+            return retval;                                                                                             \
+    }
 }
 
 #endif

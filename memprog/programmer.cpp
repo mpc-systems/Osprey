@@ -579,8 +579,6 @@ namespace osprey::memprog {
                 this->swapout_read_page_buffer.push(page_address);
             }
         }
-        std::cerr << "swapout page buffer size after insert "
-                  << this->swapout_read_page_buffer.size() + this->swapout_write_page_buffer.size() << std::endl;
 
         if (this->prefault_page_set().first == page_access) {
             this->prefault_page_set().first.mark_invalid_page_address();
@@ -608,7 +606,7 @@ namespace osprey::memprog {
         std::set<util::PageAddress> swapout_page_set;
         if (this->programmer_state == ProgrammerState::CLEANING) {
             std::size_t rss_kb_swapout_target =
-                (65536 + rss_kb > this->prev_rss_kb) ? 65536 + rss_kb - this->prev_rss_kb : 65536;
+                (65536 + rss_kb > this->prev_rss_kb) ? 65536 * 2 + rss_kb - this->prev_rss_kb : 65536 * 2;
             while (rss_kb_swapout < rss_kb_swapout_target) {
                 if (this->swapout_read_page_buffer.size() == 0 && this->swapout_write_page_buffer.size() == 0) {
                     break;

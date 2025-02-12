@@ -149,6 +149,10 @@ namespace osprey::lib {
             return -1;
         }
 
+        virtual void record_access(util::PageAddress page_address) {
+            return;
+        }
+
     protected:
         virtual void create_anonymous_mapping() = 0;
 
@@ -338,6 +342,10 @@ namespace osprey::lib {
             return this->program_tid;
         }
 
+        void record_access(util::PageAddress page_address) override {
+            this->recorded_accesses.push(page_address);
+        }
+
     private:
         void create_anonymous_mapping() override {
             /*
@@ -437,6 +445,12 @@ namespace osprey::lib {
                     this->pause_program_thread();
                 }
                 pf_counts += pftracer.consume_queue();
+                while (!this->recorded_accesses.empty()) {
+                    util::PageAddress page_address = this->recorded_accesses.front();
+                    tracer->handle_access(page_address);
+                    this->recorded_accesses.pop();
+                    pf_counts++;
+                }
                 this->unpause_program_thread();
             }
 
@@ -463,6 +477,8 @@ namespace osprey::lib {
 
         std::atomic<bool> paused;
         std::atomic<int> program_tid;
+
+        std::queue<util::PageAddress> recorded_accesses;
     };
 
     static std::unique_ptr<PageAllocator> create_page_allocator() {
@@ -487,6 +503,15 @@ namespace osprey::lib {
     void content_oblivious_address_range(struct iovec* iov) {
         iov->iov_base = reinterpret_cast<void*>(content_oblivious_memory_region_base);
         iov->iov_len = page_allocator->get_total_bytes_allocated();
+    }
+
+    void content_oblivious_record_access(util::PageAddress page_address) {
+        if (static_cast<uintptr_t>(page_address) < lib::content_oblivious_memory_region_base ||
+            static_cast<uintptr_t>(page_address) >
+                lib::content_oblivious_memory_region_base + lib::content_oblivious_memory_region_size) {
+            return;
+        }
+        page_allocator->record_access(page_address);
     }
 
     util::DisjointLatencyStreamStats ContentObliviousFaultWatcherPause::pause_stats("UFFD Pause", true);

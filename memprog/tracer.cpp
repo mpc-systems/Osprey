@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "lib/page.hpp"
+#include "lib/page_allocator.hpp"
 #include "memprog/handler.hpp"
 
 namespace osprey::memprog {
