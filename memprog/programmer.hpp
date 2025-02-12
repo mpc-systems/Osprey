@@ -44,6 +44,12 @@
 #include "util/stats.hpp"
 
 namespace osprey::memprog {
+    enum ProgrammerState {
+        NORMAL,
+        CLEANING,
+        CLEAR
+    };
+
     class MemoryProgrammer : public AccessHandler {
     public:
         MemoryProgrammer(pid_t target_pid, bool print_stats = false);
@@ -136,6 +142,10 @@ namespace osprey::memprog {
             return this->swapin_page_sets[this->swapin_page_sets.capacity() - 1];
         }
 
+        ProgrammerState programmer_state;
+        std::size_t prev_rss_kb;
+        std::size_t prev_rss_kb_swapout;
+
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() {
             return this->swapin_page_sets[0];
         }
@@ -164,7 +174,7 @@ namespace osprey::memprog {
             return this->swapout_page_sets[0];
         }
 
-        std::size_t handle_mem_overmax();
+        void handle_mem_overmax();
         bool check_future_key_page_address(util::PageAddress page_access);
         void exclude_future_accesses(std::set<util::PageAddress>& page_set);
         bool is_uncleaned_page_address(util::PageAddress page_access) const;
@@ -177,10 +187,12 @@ namespace osprey::memprog {
         void process_clean_page_set(std::map<std::string, std::any> args);
         void process_reclaim_page_set(std::map<std::string, std::any> args);
 
+        void set_programmer_state(std::size_t rss_kb);
+
         std::pair<util::PageAddress, std::set<util::PageAddress>> get_unmap_page_address();
         std::pair<util::PageAddress, std::set<util::PageAddress>> generate_page_set();
         void update_swapin_page_sets(std::map<std::string, std::any> args);
-        void update_swapout_page_sets(std::map<std::string, std::any> args);
+        std::size_t update_swapout_page_sets(std::map<std::string, std::any> args);
     };
 }
 
