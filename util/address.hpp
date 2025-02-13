@@ -164,7 +164,7 @@ namespace osprey::util {
 }
 
 namespace osprey::lib {
-    void content_oblivious_record_access(util::PageAddress page_address);
+    void content_oblivious_record_access(std::pair<std::uint64_t, util::PageAddress> page_address);
 }
 
 namespace osprey::util {
@@ -187,13 +187,16 @@ namespace osprey::util {
     };
 
     inline void record_access_range(const std::vector<std::pair<std::uintptr_t, std::size_t>>& accesses, bool write) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        std::uint64_t timestamp = ts.tv_sec * 1000000000 + ts.tv_nsec;
         for (std::pair<std::uintptr_t, std::size_t> access : accesses) {
             for (std::uintptr_t i = access.first; i < access.first + access.second; i += lib::page_size) {
                 PageAddress page_address(PageAddress::mask_page_address(i));
                 if (write) {
                     page_address.mark_write_page_address();
                 }
-                lib::content_oblivious_record_access(page_address);
+                lib::content_oblivious_record_access({timestamp, page_address});
             }
         }
     }

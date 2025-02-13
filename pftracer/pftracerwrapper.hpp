@@ -26,24 +26,25 @@
 #include "util/address.hpp"
 
 namespace osprey::pftracer {
-    static thread_local std::queue<util::PageAddress> page_queue;
+    static thread_local std::queue<std::pair<std::uint64_t, util::PageAddress>> page_queue;
 
     static int process_pf_event(void* ctx, void* data, size_t data_sz) {
         if (data_sz != sizeof(long unsigned int) || data == NULL) {
             return 0;
         }
 
-        page_queue.push(util::PageAddress(*static_cast<long unsigned int*>(data)));
+        std::cerr << "EBPF page address: " << static_cast<long unsigned int*>(data)[1] << std::endl;
+
+        page_queue.push(
+            {static_cast<long unsigned int*>(data)[0], util::PageAddress(static_cast<long unsigned int*>(data)[1])});
 
         return 0;
     }
 
     class PFTracerWrapper {
     public:
-        PFTracerWrapper(std::size_t window_size, std::uintptr_t watch_address, std::size_t watch_size, int target_pid,
-                        std::function<void(util::PageAddress)> pg_addr_consumer)
-            : window_size_(window_size), watch_address_(watch_address), watch_size_(watch_size),
-              pg_addr_consumer_(pg_addr_consumer) {
+        PFTracerWrapper(std::size_t window_size, std::uintptr_t watch_address, std::size_t watch_size, int target_pid)
+            : window_size_(window_size), watch_address_(watch_address), watch_size_(watch_size) {
             /* Set up libbpf errors and debug info callback */
             libbpf_set_print([](enum libbpf_print_level level, const char* format, va_list args) {
                 return vfprintf(stderr, format, args);
@@ -90,18 +91,20 @@ namespace osprey::pftracer {
             return ring_buffer__consume(this->rb_);
         }
 
-        std::size_t get_queue_size() {
+        std::size_t queue_size() {
             return page_queue.size();
         }
 
-        std::size_t consume_queue() {
-            std::size_t count = 0;
-            while (!page_queue.empty()) {
-                this->pg_addr_consumer_(page_queue.front());
-                page_queue.pop();
-                count++;
-            }
-            return count;
+        std::pair<std::uint64_t, util::PageAddress> queue_front() {
+            return page_queue.front();
+        }
+
+        void queue_pop() {
+            page_queue.pop();
+        }
+
+        bool queue_empty() {
+            return page_queue.empty();
         }
 
     private:
@@ -111,8 +114,6 @@ namespace osprey::pftracer {
 
         struct pftracer_bpf* skel_;
         struct ring_buffer* rb_;
-
-        std::function<void(util::PageAddress)> pg_addr_consumer_;
     };
 }
 

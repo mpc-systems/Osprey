@@ -31,6 +31,7 @@
 
 #include <cassert>
 #include <csignal>
+#include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -149,7 +150,7 @@ namespace osprey::lib {
             return -1;
         }
 
-        virtual void record_access(util::PageAddress page_address) {
+        virtual void record_access(std::pair<std::uint64_t, util::PageAddress> page_address) {
             return;
         }
 
@@ -342,7 +343,8 @@ namespace osprey::lib {
             return this->program_tid;
         }
 
-        void record_access(util::PageAddress page_address) override {
+        void record_access(std::pair<std::uint64_t, util::PageAddress> page_address) override {
+            std::cerr << "Recorded access: " << page_address.second << std::endl;
             this->recorded_accesses.push(page_address);
         }
 
@@ -423,10 +425,7 @@ namespace osprey::lib {
             std::size_t pf_counts = 0;
 
             osprey::pftracer::PFTracerWrapper pftracer(window_size, content_oblivious_memory_region_base,
-                                                       content_oblivious_memory_region_size, target_pid,
-                                                       [&tracer](util::PageAddress page_address) {
-                                                           tracer->handle_access(page_address);
-                                                       });
+                                                       content_oblivious_memory_region_size, target_pid);
 
             for (;;) {
                 int rv = poll(&poll_exit, 1, 0);
@@ -439,18 +438,38 @@ namespace osprey::lib {
                     goto exit;
                 }
 
-                pftracer.poll_rb(1000);
+                struct timespec ts;
+                clock_gettime(CLOCK_MONOTONIC, &ts);
+                std::uint64_t timestamp = ts.tv_sec * 1000000000 + ts.tv_nsec;
+
                 pftracer.consume_rb();
-                if (pftracer.get_queue_size() > window_size) {
+                if (pftracer.queue_size() > window_size) {
                     this->pause_program_thread();
                 }
-                pf_counts += pftracer.consume_queue();
-                while (!this->recorded_accesses.empty()) {
-                    util::PageAddress page_address = this->recorded_accesses.front();
-                    tracer->handle_access(page_address);
-                    this->recorded_accesses.pop();
-                    pf_counts++;
+
+                while (true) {
+                    std::pair<std::uint64_t, util::PageAddress> ebpf_page_address =
+                        (pftracer.queue_empty()) ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
+                                                                  util::PageAddress::make_empty_page_address())
+                                                 : pftracer.queue_front();
+                    std::pair<std::uint64_t, util::PageAddress> user_page_address =
+                        (this->recorded_accesses.empty()) ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
+                                                                           util::PageAddress::make_empty_page_address())
+                                                          : this->recorded_accesses.front();
+
+                    if (ebpf_page_address.first > timestamp && user_page_address.first > timestamp) {
+                        break;
+                    }
+
+                    if (ebpf_page_address.first < user_page_address.first) {
+                        tracer->handle_access(ebpf_page_address.second);
+                        pftracer.queue_pop();
+                    } else {
+                        tracer->handle_access(user_page_address.second);
+                        this->recorded_accesses.pop();
+                    }
                 }
+
                 this->unpause_program_thread();
             }
 
@@ -478,7 +497,7 @@ namespace osprey::lib {
         std::atomic<bool> paused;
         std::atomic<int> program_tid;
 
-        std::queue<util::PageAddress> recorded_accesses;
+        std::queue<std::pair<std::uint64_t, util::PageAddress>> recorded_accesses;
     };
 
     static std::unique_ptr<PageAllocator> create_page_allocator() {
@@ -505,9 +524,9 @@ namespace osprey::lib {
         iov->iov_len = page_allocator->get_total_bytes_allocated();
     }
 
-    void content_oblivious_record_access(util::PageAddress page_address) {
-        if (static_cast<uintptr_t>(page_address) < lib::content_oblivious_memory_region_base ||
-            static_cast<uintptr_t>(page_address) >
+    void content_oblivious_record_access(std::pair<std::uint64_t, util::PageAddress> page_address) {
+        if (static_cast<uintptr_t>(page_address.second) < lib::content_oblivious_memory_region_base ||
+            static_cast<uintptr_t>(page_address.second) >
                 lib::content_oblivious_memory_region_base + lib::content_oblivious_memory_region_size) {
             return;
         }

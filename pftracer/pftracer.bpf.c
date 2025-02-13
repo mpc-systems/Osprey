@@ -36,17 +36,6 @@ struct {
 	__uint(max_entries, MAX_RB_ENTRIES);
 } rb SEC(".maps");
 
-
-static __always_inline long get_flags() {
-	long sz;
-
-	if (!wakeup_rb_size)
-		return 0;
-
-	sz = bpf_ringbuf_query(&rb, BPF_RB_AVAIL_DATA);
-	return sz >= wakeup_rb_size ? BPF_RB_FORCE_WAKEUP : BPF_RB_NO_WAKEUP;
-}
-
 SEC("tp/exceptions/page_fault_user")
 int handle_tp(struct trace_event_raw_x86_exceptions *ctx)
 {
@@ -58,15 +47,16 @@ int handle_tp(struct trace_event_raw_x86_exceptions *ctx)
 	if (ctx->address < page_address_start || ctx->address > page_address_end)
 		return 0;
 
-	page_address = bpf_ringbuf_reserve(&rb, sizeof(long unsigned int), 0);
+	page_address = bpf_ringbuf_reserve(&rb, sizeof(long unsigned int) * 2, 0);
 	if (!page_address) {
 		bpf_printk("Failed to reserve page_address\n");
 		return 0;
 	}
 
-	*page_address = mask_page_address(ctx->address);
-	*page_address |= (ctx->error_code & (1 << 1)) ? write_page_address : 0;
-	bpf_ringbuf_submit(page_address, get_flags());
+	page_address[0] = bpf_ktime_get_ns();
+	page_address[1] = mask_page_address(ctx->address);
+	page_address[1] |= (ctx->error_code & (1 << 1)) ? write_page_address : 0;
+	bpf_ringbuf_submit(page_address, BPF_RB_FORCE_WAKEUP);
 
 	return 0;
 }
