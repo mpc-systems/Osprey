@@ -43,14 +43,14 @@ namespace osprey::memprog {
     }
 
     void MicrosetTracer::handle_access(util::PageAddress page_address) {
-        assert(this->current_microset.size() <= this->max_microset_size);
-        if (this->current_microset.size() == this->max_microset_size) {
-            this->drain_microset();
-        }
+        // assert(this->current_microset.size() <= this->max_microset_size);
+        // if (this->current_microset.size() == this->max_microset_size) {
+        //     this->drain_microset();
+        // }
 
-        std::uintptr_t page_address_aligned = static_cast<std::uintptr_t>(page_address);
+        // std::uintptr_t page_address_aligned = static_cast<std::uintptr_t>(page_address);
 
-        this->current_microset.insert(page_address_aligned);
+        // this->current_microset.insert(page_address_aligned);
 
         this->next.handle_access(page_address);
     }

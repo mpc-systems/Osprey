@@ -29,6 +29,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <boost/lockfree/spsc_queue.hpp>
 #include <cassert>
 #include <csignal>
 #include <cstdint>
@@ -318,6 +319,8 @@ namespace osprey::lib {
         }
 
         virtual ~SpeculativePageAllocator() {
+            std::cerr << "Remaining recorded accesses: " << 32768 - this->recorded_accesses.write_available()
+                      << std::endl;
             this->exit_fault_handler_thread();
 
             this->unmap_region();
@@ -325,6 +328,8 @@ namespace osprey::lib {
             if (this->aliased_segment_fd != -1 && close(this->aliased_segment_fd) != 0) {
                 osprey_fail_perror("close");
             }
+            std::cerr << "Remaining recorded accesses: " << 32768 - this->recorded_accesses.write_available()
+                      << std::endl;
         }
 
         void* allocate_pages(std::size_t num_pages) override {
@@ -344,8 +349,8 @@ namespace osprey::lib {
         }
 
         void record_access(std::pair<std::uint64_t, util::PageAddress> page_address) override {
-            std::cerr << "Recorded access: " << page_address.second << std::endl;
-            this->recorded_accesses.push(page_address);
+            while (!this->recorded_accesses.push(page_address)) {
+            }
         }
 
     private:
@@ -427,7 +432,41 @@ namespace osprey::lib {
             osprey::pftracer::PFTracerWrapper pftracer(window_size, content_oblivious_memory_region_base,
                                                        content_oblivious_memory_region_size, target_pid);
 
+            std::function<std::size_t(std::uint64_t)> handle_access_before = [this, &pftracer,
+                                                                              &tracer](std::uint64_t timestamp) {
+                std::size_t address_counts = 0;
+                while (true) {
+                    std::pair<std::uint64_t, util::PageAddress> ebpf_page_address =
+                        (pftracer.queue_empty()) ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
+                                                                  util::PageAddress::make_empty_page_address())
+                                                 : pftracer.queue_front();
+                    std::pair<std::uint64_t, util::PageAddress> user_page_address =
+                        (this->recorded_accesses.read_available() == 0)
+                            ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
+                                             util::PageAddress::make_empty_page_address())
+                            : this->recorded_accesses.front();
+
+                    if (ebpf_page_address.first > timestamp && user_page_address.first > timestamp) {
+                        break;
+                    }
+
+                    if (ebpf_page_address.first < user_page_address.first) {
+                        tracer->handle_access(ebpf_page_address.second);
+                        pftracer.queue_pop();
+                    } else {
+                        tracer->handle_access(user_page_address.second);
+                        if (!this->recorded_accesses.pop()) {
+                            throw std::runtime_error("Queue is empty");
+                        }
+                    }
+
+                    address_counts += 1;
+                }
+                return address_counts;
+            };
+
             for (;;) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 int rv = poll(&poll_exit, 1, 0);
                 if (rv == -1) {
                     throw std::system_error(errno, std::generic_category(), "poll");
@@ -447,38 +486,20 @@ namespace osprey::lib {
                     this->pause_program_thread();
                 }
 
-                while (true) {
-                    std::pair<std::uint64_t, util::PageAddress> ebpf_page_address =
-                        (pftracer.queue_empty()) ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
-                                                                  util::PageAddress::make_empty_page_address())
-                                                 : pftracer.queue_front();
-                    std::pair<std::uint64_t, util::PageAddress> user_page_address =
-                        (this->recorded_accesses.empty()) ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
-                                                                           util::PageAddress::make_empty_page_address())
-                                                          : this->recorded_accesses.front();
-
-                    if (ebpf_page_address.first > timestamp && user_page_address.first > timestamp) {
-                        break;
-                    }
-
-                    if (ebpf_page_address.first < user_page_address.first) {
-                        tracer->handle_access(ebpf_page_address.second);
-                        pftracer.queue_pop();
-                    } else {
-                        tracer->handle_access(user_page_address.second);
-                        this->recorded_accesses.pop();
-                    }
-                }
+                pf_counts += handle_access_before(timestamp);
 
                 this->unpause_program_thread();
             }
 
         exit:
+            pf_counts += handle_access_before(std::numeric_limits<std::uint64_t>::max() - 1);
+
             std::cerr << "Total page faults: " << pf_counts << std::endl;
             tracer->finish();
         }
 
         void pause_program_thread() {
+            std::cerr << "Pausing program thread" << std::endl;
             this->paused = true;
             if (this->program_tid != -1) {
                 kill(this->program_tid, SIGUSR1);
@@ -497,7 +518,8 @@ namespace osprey::lib {
         std::atomic<bool> paused;
         std::atomic<int> program_tid;
 
-        std::queue<std::pair<std::uint64_t, util::PageAddress>> recorded_accesses;
+        boost::lockfree::spsc_queue<std::pair<std::uint64_t, util::PageAddress>, boost::lockfree::capacity<32768>>
+            recorded_accesses;
     };
 
     static std::unique_ptr<PageAllocator> create_page_allocator() {

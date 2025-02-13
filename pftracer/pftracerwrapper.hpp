@@ -29,11 +29,9 @@ namespace osprey::pftracer {
     static thread_local std::queue<std::pair<std::uint64_t, util::PageAddress>> page_queue;
 
     static int process_pf_event(void* ctx, void* data, size_t data_sz) {
-        if (data_sz != sizeof(long unsigned int) || data == NULL) {
+        if (data_sz != sizeof(long unsigned int) * 2 || data == NULL) {
             return 0;
         }
-
-        std::cerr << "EBPF page address: " << static_cast<long unsigned int*>(data)[1] << std::endl;
 
         page_queue.push(
             {static_cast<long unsigned int*>(data)[0], util::PageAddress(static_cast<long unsigned int*>(data)[1])});
