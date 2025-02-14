@@ -68,7 +68,7 @@ namespace osprey::memprog {
 
     private:
         int fd;
-        std::queue<std::uintptr_t> buffered_accesses;
+        std::queue<util::PageAddress> buffered_accesses;
         AccessHandler& next;
     };
 

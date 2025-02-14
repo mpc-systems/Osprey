@@ -449,7 +449,7 @@ namespace osprey::memprog {
           mem_limit_high(mem_limit_high), mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
           key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
           swapout_read_page_buffer(), swapout_write_page_buffer(),
-          swapin_page_sets(3, {util::PageAddress::make_initial_page_address(), {}}),
+          swapin_page_sets(4, {util::PageAddress::make_initial_page_address(), {}}),
           swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
           programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0) {
     }
@@ -465,7 +465,7 @@ namespace osprey::memprog {
 
     bool Buffered3POProgrammer::check_future_key_page_address(util::PageAddress page_access) {
         bool is_future_key_page_address = false;
-        for (std::size_t i = 1; i < this->swapin_page_sets.capacity(); i++) {
+        for (std::size_t i = 2; i < this->swapin_page_sets.capacity(); i++) {
             if (this->swapin_page_sets[i].first == page_access) {
                 this->swapin_page_sets[i].first.mark_invalid_page_address();
                 this->swapin_page_sets[i].first.mark_skipped_page_address();
@@ -483,6 +483,15 @@ namespace osprey::memprog {
                                 std::inserter(tmp_page_set, tmp_page_set.begin()));
             page_set = std::move(tmp_page_set);
         }
+    }
+
+    bool Buffered3POProgrammer::is_future_access(util::PageAddress page_address) {
+        for (std::size_t i = 0; i < this->swapin_page_sets.capacity(); i++) {
+            if (this->swapin_page_sets[i].second.find(page_address) != this->swapin_page_sets[i].second.end()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     bool Buffered3POProgrammer::is_uncleaned_page_address(util::PageAddress page_access) const {
@@ -604,6 +613,8 @@ namespace osprey::memprog {
         std::size_t rss_kb_swapout = 0;
         // TODO: Inplement swapout_page_sets selection
         std::set<util::PageAddress> swapout_page_set;
+        std::vector<util::PageAddress> swapout_future_write_pages;
+        std::vector<util::PageAddress> swapout_future_read_pages;
         if (this->programmer_state == ProgrammerState::CLEANING) {
             std::size_t rss_kb_swapout_target =
                 (65536 + rss_kb > this->prev_rss_kb) ? 65536 * 2 + rss_kb - this->prev_rss_kb : 65536 * 2;
@@ -614,9 +625,24 @@ namespace osprey::memprog {
                 util::PageAddress page_address = (this->swapout_read_page_buffer.size() > 0)
                                                      ? this->swapout_read_page_buffer.pop()
                                                      : this->swapout_write_page_buffer.pop();
+                if (this->is_future_access(page_address)) {
+                    if (page_address.is_write_page_address()) {
+                        swapout_future_write_pages.push_back(page_address);
+                    } else {
+                        swapout_future_read_pages.push_back(page_address);
+                    }
+                    continue;
+                }
                 swapout_page_set.insert(page_address);
                 rss_kb_swapout += lib::page_size / 1024;
             }
+        }
+        if (swapout_future_write_pages.size() > 0) {
+            this->swapout_write_page_buffer.insert(swapout_future_write_pages.begin(),
+                                                   swapout_future_write_pages.end());
+        }
+        if (swapout_future_read_pages.size() > 0) {
+            this->swapout_read_page_buffer.insert(swapout_future_read_pages.begin(), swapout_future_read_pages.end());
         }
         this->swapout_page_sets.push({util::PageAddress::make_empty_page_address(), swapout_page_set});
         return rss_kb_swapout;
@@ -660,7 +686,6 @@ namespace osprey::memprog {
         }
         std::vector<struct iovec> iovecs;
         std::set<util::PageAddress> page_set = this->clean_page_set().second;
-        this->exclude_future_accesses(page_set);
         if (page_set.empty()) {
             return;
         }

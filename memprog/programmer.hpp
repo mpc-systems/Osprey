@@ -147,7 +147,7 @@ namespace osprey::memprog {
         std::size_t prev_rss_kb_swapout;
 
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() {
-            return this->swapin_page_sets[0];
+            return this->swapin_page_sets[1];
         }
 
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& clean_page_set() {
@@ -163,7 +163,7 @@ namespace osprey::memprog {
         }
 
         inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() const {
-            return this->swapin_page_sets[0];
+            return this->swapin_page_sets[1];
         }
 
         inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& clean_page_set() const {
@@ -177,6 +177,7 @@ namespace osprey::memprog {
         void handle_mem_overmax();
         bool check_future_key_page_address(util::PageAddress page_access);
         void exclude_future_accesses(std::set<util::PageAddress>& page_set);
+        bool is_future_access(util::PageAddress page_address);
         bool is_uncleaned_page_address(util::PageAddress page_access) const;
 
         bool invalid_page_set(const std::pair<util::PageAddress, std::set<util::PageAddress>>& page_set) const;
