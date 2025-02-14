@@ -3,8 +3,8 @@
 #include <functional>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <queue>
-#include <set>
 
 namespace osprey::util {
     template <typename T>
@@ -14,28 +14,28 @@ namespace osprey::util {
         ~FIFOSet() = default;
 
         void push(const T& value) {
-            std::pair<typename std::set<T>::iterator, bool> result = this->set_.insert(value);
-            if (result.second) {
-                this->queue_.push(*(result.first));
+            typename std::pair<typename std::map<T, std::size_t>::iterator, bool> result =
+                this->set_.insert({value, 1});
+            if (!result.second) {
+                result.first->second++;
             }
+            this->queue_.push(result.first->first);
         }
 
         T pop() {
-            if (this->size() == 0) {
-                throw std::out_of_range("FIFOSet is empty");
-            }
+            this->skip_duplicates();
             std::reference_wrapper<const T> value = this->queue_.front();
             this->queue_.pop();
-            if (this->set_.erase(value) != 1) {
-                throw std::runtime_error("Element not found in set");
+            typename std::map<T, std::size_t>::iterator it = this->set_.find(value);
+            if (it == this->set_.end() || it->second != 1) {
+                throw std::runtime_error("FIFOSet has invalid value");
             }
+            this->set_.erase(it);
             return value;
         }
 
         T front() const {
-            if (this->size() == 0) {
-                throw std::out_of_range("FIFOSet is empty");
-            }
+            this->skip_duplicates();
             return this->queue_.front();
         }
 
@@ -53,12 +53,7 @@ namespace osprey::util {
         }
 
         std::size_t size() const {
-            std::size_t queue_size = this->queue_.size();
-            std::size_t set_size = this->set_.size();
-            if (queue_size != set_size) {
-                throw std::runtime_error("Queue and set sizes do not match");
-            }
-            return queue_size;
+            return this->set_.size();
         }
 
         void clear() {
@@ -67,8 +62,28 @@ namespace osprey::util {
         }
 
     private:
-        std::set<T> set_;
+        std::map<T, std::size_t> set_;
         std::queue<std::reference_wrapper<const T>> queue_;
+
+        void skip_duplicates() {
+            while (this->size() > 0) {
+                std::reference_wrapper<const T> value = this->queue_.front();
+                typename std::map<T, std::size_t>::iterator it = this->set_.find(value);
+                if (it != this->set_.end()) {
+                    if (it->second == 0) {
+                        throw std::runtime_error("FIFOSet has invalid count");
+                    }
+                    if (it->second == 1) {
+                        return;
+                    }
+                    it->second--;
+                    this->queue_.pop();
+                    continue;
+                }
+                throw std::runtime_error("FIFOSet has invalid value");
+            }
+            throw std::out_of_range("FIFOSet is empty");
+        }
     };
 }
 

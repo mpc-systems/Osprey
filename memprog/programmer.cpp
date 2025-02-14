@@ -449,7 +449,7 @@ namespace osprey::memprog {
           mem_limit_high(mem_limit_high), mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
           key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
           swapout_read_page_buffer(), swapout_write_page_buffer(),
-          swapin_page_sets(4, {util::PageAddress::make_initial_page_address(), {}}),
+          swapin_page_sets(3, {util::PageAddress::make_initial_page_address(), {}}),
           swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
           programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0) {
     }
@@ -465,7 +465,7 @@ namespace osprey::memprog {
 
     bool Buffered3POProgrammer::check_future_key_page_address(util::PageAddress page_access) {
         bool is_future_key_page_address = false;
-        for (std::size_t i = 2; i < this->swapin_page_sets.capacity(); i++) {
+        for (std::size_t i = 1; i < this->swapin_page_sets.capacity(); i++) {
             if (this->swapin_page_sets[i].first == page_access) {
                 this->swapin_page_sets[i].first.mark_invalid_page_address();
                 this->swapin_page_sets[i].first.mark_skipped_page_address();
@@ -619,7 +619,8 @@ namespace osprey::memprog {
             std::size_t rss_kb_swapout_target =
                 (65536 + rss_kb > this->prev_rss_kb) ? 65536 * 2 + rss_kb - this->prev_rss_kb : 65536 * 2;
             while (rss_kb_swapout < rss_kb_swapout_target) {
-                if (this->swapout_read_page_buffer.size() == 0 && this->swapout_write_page_buffer.size() == 0) {
+                if (this->swapout_read_page_buffer.size() + this->swapout_write_page_buffer.size() <=
+                    this->prefault_page_set().second.size() * 2) {
                     break;
                 }
                 util::PageAddress page_address = (this->swapout_read_page_buffer.size() > 0)
@@ -726,9 +727,10 @@ namespace osprey::memprog {
     }
 
     void Buffered3POProgrammer::handle_access(util::PageAddress page_access) {
-        // std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
-        //           << this->key_page_address << std::dec << " write " << page_access.is_write_page_address() <<
-        //           std::endl;
+        std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
+                  << this->key_page_address << std::dec << " write " << page_access.is_write_page_address()
+                  << " when swapout buffer size is "
+                  << this->swapout_read_page_buffer.size() + this->swapout_write_page_buffer.size() << std::endl;
 
         this->check_future_key_page_address(page_access);
 

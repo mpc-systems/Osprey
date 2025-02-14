@@ -147,7 +147,7 @@ namespace osprey::memprog {
         std::size_t prev_rss_kb_swapout;
 
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() {
-            return this->swapin_page_sets[1];
+            return this->swapin_page_sets[0];
         }
 
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& clean_page_set() {
@@ -163,7 +163,7 @@ namespace osprey::memprog {
         }
 
         inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() const {
-            return this->swapin_page_sets[1];
+            return this->swapin_page_sets[0];
         }
 
         inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& clean_page_set() const {
