@@ -52,6 +52,7 @@ namespace osprey::memprog {
 
         // this->current_microset.insert(page_address_aligned);
 
+        madvise(reinterpret_cast<void*>(static_cast<std::uintptr_t>(page_address)), lib::page_size, MADV_DONTNEED);
         this->next.handle_access(page_address);
     }
 
