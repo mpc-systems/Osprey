@@ -28,6 +28,7 @@
 #include <iostream>
 #include <string>
 #include <system_error>
+#include <thread>
 
 namespace osprey::memprog {
     void read_accesses(int input_fd, AccessHandler& handler) {
@@ -86,23 +87,44 @@ namespace osprey::memprog {
     }
 
     OutputAccessHandler::OutputAccessHandler(int output_fd, AccessHandler& next_handler)
-        : fd(output_fd), next(next_handler), buffered_accesses() {
+        : fd(output_fd), next(next_handler), page_address_buffer(), page_address_batch(), writing(false) {
     }
 
     void OutputAccessHandler::handle_access(util::PageAddress page_access) {
-        this->buffered_accesses.push(page_access);
+        if (this->page_address_batch.empty()) {
+            while (!this->page_address_buffer.empty() &&
+                   this->page_address_batch.size() < this->page_address_batch.capacity()) {
+                this->page_address_batch.push_back(this->page_address_buffer.front());
+                this->page_address_buffer.pop();
+            }
+        }
 
-        {
-            util::PageAddress front_page_access = this->buffered_accesses.front();
-            ssize_t rv = write(this->fd, reinterpret_cast<void*>(&front_page_access), sizeof(front_page_access));
-            if (rv == sizeof(front_page_access)) {
-                this->buffered_accesses.pop();
-            } else if (rv < 0) {
-                if (errno != EAGAIN) {
-                    throw std::system_error(errno, std::generic_category(), "write");
-                }
-            } else {
-                throw std::runtime_error("Partial write");
+        if (this->page_address_batch.size() == this->page_address_batch.capacity()) {
+            this->page_address_buffer.push(page_access);
+        } else {
+            this->page_address_batch.push_back(page_access);
+        }
+
+        if (this->page_address_batch.size() == this->page_address_batch.capacity()) {
+            if (!this->writing.exchange(true)) {
+                std::thread([this]() {
+                    std::size_t total_bytes = this->page_address_batch.size() * sizeof(util::PageAddress);
+                    std::size_t written_bytes = 0;
+                    while (written_bytes < total_bytes) {
+                        ssize_t rv =
+                            write(this->fd, reinterpret_cast<void*>(this->page_address_batch.data() + written_bytes),
+                                  total_bytes - written_bytes);
+                        if (rv < 0) {
+                            if (errno != EAGAIN) {
+                                throw std::system_error(errno, std::generic_category(), "write");
+                            }
+                        } else {
+                            written_bytes += rv;
+                        }
+                    }
+                    this->page_address_batch.clear();
+                    this->writing.store(false);
+                }).detach();
             }
         }
 
@@ -120,11 +142,11 @@ namespace osprey::memprog {
             throw std::system_error(errno, std::generic_category(), "fcntl");
         }
 
-        while (!this->buffered_accesses.empty()) {
-            util::PageAddress front_page_access = this->buffered_accesses.front();
+        while (!this->page_address_buffer.empty()) {
+            util::PageAddress front_page_access = this->page_address_buffer.front();
             ssize_t rv = write(this->fd, reinterpret_cast<void*>(&front_page_access), sizeof(front_page_access));
             if (rv == sizeof(front_page_access)) {
-                this->buffered_accesses.pop();
+                this->page_address_buffer.pop();
             } else if (rv < 0) {
                 throw std::system_error(errno, std::generic_category(), "write");
             } else {

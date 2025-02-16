@@ -1,3 +1,6 @@
+#ifndef OSPREY_UTIL_SPSCQUEUE_HPP
+#define OSPREY_UTIL_SPSCQUEUE_HPP
+
 #include <atomic>
 #include <memory>
 #include <stdexcept>
@@ -70,3 +73,5 @@ namespace osprey::util {
         }
     };
 }
+
+#endif

@@ -27,6 +27,7 @@
 #include <string>
 
 #include "util/address.hpp"
+#include "util/fixedvector.hpp"
 
 namespace osprey::memprog {
     class AccessHandler {
@@ -68,8 +69,11 @@ namespace osprey::memprog {
 
     private:
         int fd;
-        std::queue<util::PageAddress> buffered_accesses;
+        std::queue<util::PageAddress> page_address_buffer;
         AccessHandler& next;
+
+        util::FixedVector<util::PageAddress, 32768> page_address_batch;
+        std::atomic<bool> writing;
     };
 
     class OutputStreamAccessHandler final : public AccessHandler {
