@@ -74,6 +74,8 @@ namespace osprey::memprog {
 
         util::FixedVector<util::PageAddress, 32768> page_address_batch;
         std::atomic<bool> writing;
+
+        void output_page_address_batch();
     };
 
     class OutputStreamAccessHandler final : public AccessHandler {

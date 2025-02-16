@@ -104,6 +104,11 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
             std::perror("pipe2");
             std::exit(EXIT_FAILURE);
         }
+
+        if (fcntl(memprog_fds[0], F_SETPIPE_SZ, 1024 * 1024) == -1) {
+            std::perror("fcntl");
+            std::exit(EXIT_FAILURE);
+        }
     } else {
         memprog_fds[0] = speculative_memprog_fd;
         memprog_fds[1] = dup(speculative_memprog_fd);
