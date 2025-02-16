@@ -162,6 +162,11 @@ namespace osprey::memprog {
         // std::dec
         //           << std::endl;
         this->madv_pageout_latencies.start_event();
+
+        if (page_address == 0) {
+            return;
+        }
+
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_PAGEOUT) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_PAGEOUT)");
         }
@@ -174,6 +179,11 @@ namespace osprey::memprog {
         // std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
         //           << std::dec << std::endl;
         this->madv_willneed_latencies.start_event();
+
+        if (page_address == 0) {
+            return;
+        }
+
         if (madvise(reinterpret_cast<void*>(page_address), page_size, MADV_WILLNEED) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_WILLNEED)");
         }
@@ -186,6 +196,11 @@ namespace osprey::memprog {
         // std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
         //           << std::dec << " as write " << write << std::endl;
         this->madv_populate_latencies.start_event();
+
+        if (page_address == 0) {
+            return;
+        }
+
         if (madvise(reinterpret_cast<void*>(page_address), page_size,
                     (write) ? MADV_POPULATE_WRITE : MADV_POPULATE_READ) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE)");
@@ -199,6 +214,11 @@ namespace osprey::memprog {
         // std::cerr << "Reclaiming from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
         //           << std::dec << std::endl;
         this->madv_reclaim_latencies.start_event();
+
+        if (page_address == 0) {
+            return;
+        }
+
         if (madvise(reinterpret_cast<void*>(page_address), page_size, 24) != 0) {
             throw std::system_error(errno, std::generic_category(), "madvise(MADV_RECLAIM)");
         }
@@ -574,7 +594,10 @@ namespace osprey::memprog {
     out:
         std::pair<util::PageAddress, std::set<util::PageAddress>> unmap_page_address = this->get_unmap_page_address();
         page_set.insert(unmap_page_address.second.begin(), unmap_page_address.second.end());
-        return {unmap_page_address.first, page_set};
+        return {(page_set.size() > 0 && unmap_page_address.first.is_exiting_page_address())
+                    ? util::PageAddress(static_cast<std::uintptr_t>(unmap_page_address.first))
+                    : unmap_page_address.first,
+                page_set};
     }
 
     void Buffered3POProgrammer::update_swapin_page_sets(std::map<std::string, std::any> args) {

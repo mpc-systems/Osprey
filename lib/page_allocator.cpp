@@ -29,7 +29,6 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#include <boost/lockfree/spsc_queue.hpp>
 #include <cassert>
 #include <csignal>
 #include <cstdint>
@@ -49,6 +48,7 @@
 #include "page_allocator.hpp"
 #include "pftracer/pftracerwrapper.hpp"
 #include "util/address.hpp"
+#include "util/spscqueue.hpp"
 
 namespace osprey::lib {
     constexpr const char aliased_segment_path[] = "/dev/aliased";
@@ -319,8 +319,7 @@ namespace osprey::lib {
         }
 
         virtual ~SpeculativePageAllocator() {
-            std::cerr << "Remaining recorded accesses: " << 32768 - this->recorded_accesses.write_available()
-                      << std::endl;
+            std::cerr << "Remaining recorded accesses: " << this->recorded_accesses.size() << std::endl;
             this->exit_fault_handler_thread();
 
             this->unmap_region();
@@ -328,8 +327,7 @@ namespace osprey::lib {
             if (this->aliased_segment_fd != -1 && close(this->aliased_segment_fd) != 0) {
                 osprey_fail_perror("close");
             }
-            std::cerr << "Remaining recorded accesses: " << 32768 - this->recorded_accesses.write_available()
-                      << std::endl;
+            std::cerr << "Remaining recorded accesses: " << this->recorded_accesses.size() << std::endl;
         }
 
         void* allocate_pages(std::size_t num_pages) override {
@@ -349,8 +347,7 @@ namespace osprey::lib {
         }
 
         void record_access(std::pair<std::uint64_t, util::PageAddress> page_address) override {
-            while (!this->recorded_accesses.push(page_address)) {
-            }
+            this->recorded_accesses.push(page_address);
         }
 
     private:
@@ -441,7 +438,7 @@ namespace osprey::lib {
                                                                   util::PageAddress::make_empty_page_address())
                                                  : pftracer.queue_front();
                     std::pair<std::uint64_t, util::PageAddress> user_page_address =
-                        (this->recorded_accesses.read_available() == 0)
+                        (this->recorded_accesses.size() == 0)
                             ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
                                              util::PageAddress::make_empty_page_address())
                             : this->recorded_accesses.front();
@@ -455,9 +452,7 @@ namespace osprey::lib {
                         pftracer.queue_pop();
                     } else {
                         tracer->handle_access(user_page_address.second);
-                        if (!this->recorded_accesses.pop()) {
-                            throw std::runtime_error("Queue is empty");
-                        }
+                        this->recorded_accesses.pop();
                     }
 
                     address_counts += 1;
@@ -499,7 +494,6 @@ namespace osprey::lib {
         }
 
         void pause_program_thread() {
-            std::cerr << "Pausing program thread" << std::endl;
             this->paused = true;
             if (this->program_tid != -1) {
                 kill(this->program_tid, SIGUSR1);
@@ -518,8 +512,7 @@ namespace osprey::lib {
         std::atomic<bool> paused;
         std::atomic<int> program_tid;
 
-        boost::lockfree::spsc_queue<std::pair<std::uint64_t, util::PageAddress>, boost::lockfree::capacity<32768>>
-            recorded_accesses;
+        util::SPSCQueue<std::pair<std::uint64_t, util::PageAddress>> recorded_accesses;
     };
 
     static std::unique_ptr<PageAllocator> create_page_allocator() {
