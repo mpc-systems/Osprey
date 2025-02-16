@@ -87,48 +87,24 @@ namespace osprey::memprog {
     }
 
     OutputAccessHandler::OutputAccessHandler(int output_fd, AccessHandler& next_handler)
-        : fd(output_fd), next(next_handler), page_address_buffer(), page_address_batch(), writing(false) {
-    }
-
-    void OutputAccessHandler::output_page_address_batch() {
-        std::size_t total_bytes = this->page_address_batch.size() * sizeof(util::PageAddress);
-        std::size_t written_bytes = 0;
-        while (written_bytes < total_bytes) {
-            ssize_t rv = write(this->fd, reinterpret_cast<void*>(this->page_address_batch.data() + written_bytes),
-                               total_bytes - written_bytes);
-            if (rv < 0) {
-                if (errno != EAGAIN) {
-                    throw std::system_error(errno, std::generic_category(), "write");
-                }
-            } else {
-                written_bytes += rv;
-            }
-        }
-        this->page_address_batch.clear();
+        : fd(output_fd), next(next_handler), page_address_buffer(), page_address_ipqueue(fd), writing(false) {
     }
 
     void OutputAccessHandler::handle_access(util::PageAddress page_access) {
-        if (this->page_address_batch.empty()) {
-            while (!this->page_address_buffer.empty() &&
-                   this->page_address_batch.size() < this->page_address_batch.capacity()) {
-                this->page_address_batch.push_back(this->page_address_buffer.front());
+        if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity()) {
+            while (this->page_address_buffer.size() > 0) {
+                this->page_address_ipqueue.push(this->page_address_buffer.front());
                 this->page_address_buffer.pop();
+                if (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
+                    break;
+                }
             }
         }
 
-        if (this->page_address_batch.size() == this->page_address_batch.capacity()) {
-            this->page_address_buffer.push(page_access);
+        if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity()) {
+            this->page_address_ipqueue.push(page_access);
         } else {
-            this->page_address_batch.push_back(page_access);
-        }
-
-        if (this->page_address_batch.size() == this->page_address_batch.capacity()) {
-            if (!this->writing.exchange(true)) {
-                std::thread([this]() {
-                    this->output_page_address_batch();
-                    this->writing.store(false);
-                }).detach();
-            }
+            this->page_address_buffer.push(page_access);
         }
 
         this->next.handle_access(page_access);
@@ -146,12 +122,15 @@ namespace osprey::memprog {
         }
 
         while (!this->page_address_buffer.empty()) {
-            if (this->page_address_batch.size() == this->page_address_batch.capacity()) {
-                this->output_page_address_batch();
+            while (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
+                std::this_thread::yield();
             }
-            this->page_address_batch.push_back(this->page_address_buffer.front());
+            this->page_address_ipqueue.push(this->page_address_buffer.front());
             this->page_address_buffer.pop();
         }
+
+        this->page_address_ipqueue.deconstruct();
+
         std::cerr << "Finished emptying buffer in OutputAccessHandler" << std::endl;
         close(this->fd);
         this->next.finish();
