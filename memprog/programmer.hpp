@@ -82,37 +82,11 @@ namespace osprey::memprog {
         int pagemap_fd;
     };
 
-    class BufferedProgrammer : public MemoryProgrammer {
-    public:
-        BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity, bool print_stats = false);
-
-        bool buffer_trace();
-
-        bool is_buffer_full() const;
-
-        inline int get_trace_fd() const {
-            return this->trace_fd;
-        }
-
-        CircularBuffer<std::uintptr_t>& get_buffer() {
-            return this->buffer;
-        }
-
-    protected:
-        CircularBuffer<std::uintptr_t> buffer;
-
-    private:
-        int trace_fd;
-
-        std::size_t extra_bytes;
-        bool trace_complete;
-    };
-
-    void program_memory_with_buffered_trace(PageFaultWatcher& watcher, BufferedProgrammer& programmer, int exit_fd);
+    void program_memory_with_buffered_trace(PageFaultWatcher& watcher, MemoryProgrammer& programmer, int exit_fd);
     void merge_pages(const std::set<util::PageAddress>& pages, std::vector<struct iovec>& iovecs);
     void merge_pages_rw(const std::set<util::PageAddress>& pages, std::vector<std::pair<bool, struct iovec>>& iovecs);
 
-    class Buffered3POProgrammer : public BufferedProgrammer {
+    class Buffered3POProgrammer : public MemoryProgrammer {
     public:
         Buffered3POProgrammer(pid_t target_pid, int trace_fd, std::size_t mem_limit_low, std::size_t mem_limit_high,
                               std::size_t mem_limit_max, std::size_t prefetch_batch_size, bool print_stats = false);
@@ -145,6 +119,8 @@ namespace osprey::memprog {
         ProgrammerState programmer_state;
         std::size_t prev_rss_kb;
         std::size_t prev_rss_kb_swapout;
+
+        util::InterProcessQueue<util::PageAddress, 32768> page_address_ipqueue;
 
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() {
             return this->swapin_page_sets[0];

@@ -113,13 +113,7 @@ namespace osprey::memprog {
     void OutputAccessHandler::finish() {
         std::cerr << "Finished in OutputAccessHandler" << std::endl;
 
-        int pipe_flag = fcntl(this->fd, F_GETFL);
-        if (pipe_flag == -1) {
-            throw std::system_error(errno, std::generic_category(), "fcntl");
-        }
-        if (fcntl(this->fd, F_SETFL, pipe_flag & ~O_NONBLOCK) == -1) {
-            throw std::system_error(errno, std::generic_category(), "fcntl");
-        }
+        this->page_address_buffer.push(util::PageAddress::make_exiting_page_address());
 
         while (!this->page_address_buffer.empty()) {
             while (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {

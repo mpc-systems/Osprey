@@ -366,65 +366,16 @@ namespace osprey::memprog {
         return oblivious_rss_kb;
     }
 
-    BufferedProgrammer::BufferedProgrammer(pid_t target_pid, int input_trace_fd, std::size_t buffer_capacity,
-                                           bool print_stats)
-        : MemoryProgrammer(target_pid, print_stats), trace_fd(input_trace_fd), buffer(buffer_capacity), extra_bytes(0),
-          trace_complete(false) {
-    }
-
-    bool BufferedProgrammer::buffer_trace() {
-        struct iovec writable_space[2];
-        std::size_t writable_count = this->buffer.start_write(writable_space);
-
-        writable_space[0].iov_base = static_cast<std::uint8_t*>(writable_space[0].iov_base) + this->extra_bytes;
-        writable_space[0].iov_len -= this->extra_bytes;
-
-        ssize_t read_size = readv(trace_fd, writable_space, writable_count);
-        if (read_size == 0) {
-            this->trace_complete = true;
-        } else if (read_size < 0) {
-            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
-                goto exit;
-            }
-            throw std::system_error(errno, std::generic_category(), "readv");
-        } else {
-            std::size_t num_elem_read = read_size / sizeof(std::uintptr_t);
-            std::size_t num_extra_bytes = read_size % sizeof(std::uintptr_t);
-
-            this->extra_bytes += num_extra_bytes;
-            num_elem_read += (this->extra_bytes / sizeof(std::uintptr_t));
-            this->extra_bytes %= sizeof(std::uintptr_t);
-
-            this->buffer.finish_write(num_elem_read);
-        }
-
-    exit:
-        return this->trace_complete;
-    }
-
-    bool BufferedProgrammer::is_buffer_full() const {
-        return this->buffer.get_space_unoccupied() == 0;
-    }
-
-    void program_memory_with_buffered_trace(PageFaultWatcher& watcher, BufferedProgrammer& programmer, int exit_fd) {
-        struct pollfd poll_fds[3];
+    void program_memory_with_buffered_trace(PageFaultWatcher& watcher, MemoryProgrammer& programmer, int exit_fd) {
+        struct pollfd poll_fds[2];
 
         poll_fds[0].fd = watcher.get_userfaultfd_fd();
         poll_fds[0].events = POLLIN;
 
-        poll_fds[1].fd = programmer.get_trace_fd();
+        poll_fds[1].fd = exit_fd;
         poll_fds[1].events = POLLIN;
 
-        poll_fds[2].fd = exit_fd;
-        poll_fds[2].events = POLLIN;
-
         for (;;) {
-            if (programmer.is_buffer_full()) {
-                poll_fds[1].fd = -1;
-            } else {
-                poll_fds[1].fd = programmer.get_trace_fd();
-            }
-
             int rv = poll(poll_fds, 3, -1);
             if (rv == -1) {
                 throw std::system_error(errno, std::generic_category(), "poll");
@@ -443,16 +394,6 @@ namespace osprey::memprog {
             }
 
             if (poll_fds[1].revents != 0) {
-                if ((poll_fds[1].revents & ~static_cast<short>(POLLIN | POLLHUP)) != 0) {
-                    std::cerr << "Unexpected poll flags on trace file descriptor: " << std::hex << "0x"
-                              << poll_fds[1].revents << std::dec << std::endl;
-                    return;
-                }
-
-                programmer.buffer_trace();
-            }
-
-            if (poll_fds[2].revents != 0) {
                 /* Exit signal */
                 goto exit;
             }
@@ -465,13 +406,14 @@ namespace osprey::memprog {
     Buffered3POProgrammer::Buffered3POProgrammer(pid_t target_pid, int trace_fd, std::size_t mem_limit_low,
                                                  std::size_t mem_limit_high, std::size_t mem_limit_max,
                                                  std::size_t prefetch_batch_size, bool print_stats)
-        : BufferedProgrammer(target_pid, trace_fd, prefetch_batch_size * 4, print_stats), mem_limit_low(mem_limit_low),
-          mem_limit_high(mem_limit_high), mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
+        : MemoryProgrammer(target_pid, print_stats), mem_limit_low(mem_limit_low), mem_limit_high(mem_limit_high),
+          mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
           key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
           swapout_read_page_buffer(), swapout_write_page_buffer(),
           swapin_page_sets(3, {util::PageAddress::make_initial_page_address(), {}}),
           swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
-          programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0) {
+          programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0),
+          page_address_ipqueue(trace_fd) {
     }
 
     Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -538,20 +480,22 @@ namespace osprey::memprog {
         util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
 
         do {
-            while (this->buffer.get_space_occupied() == 0) {
-                if (this->buffer_trace()) {
-                    this->programming_complete = true;
-                    page_address.mark_invalid_page_address();
-                    page_address.mark_exiting_page_address();
-                    goto out;
-                }
+            while (this->page_address_ipqueue.size() == 0) {
+                std::this_thread::yield();
             }
-            page_address = *this->buffer.start_read_unchecked();
-            this->buffer.finish_read();
+            page_address = this->page_address_ipqueue.front();
+            this->page_address_ipqueue.pop();
+
+            if (page_address.is_exiting_page_address()) {
+                this->programming_complete = true;
+                goto out;
+            }
+
             if (static_cast<std::uintptr_t>(page_address) == 0) {
                 page_address.mark_invalid_page_address();
                 continue;
             }
+
             if (this->is_uncleaned_page_address(page_address)) {
                 page_address.mark_invalid_page_address();
                 continue;
@@ -572,19 +516,24 @@ namespace osprey::memprog {
     }
 
     std::pair<util::PageAddress, std::set<util::PageAddress>> Buffered3POProgrammer::generate_page_set() {
+        if (this->programming_complete) {
+            return {util::PageAddress::make_exiting_page_address(), {}};
+        }
+
         std::set<util::PageAddress> page_set;
         util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
         for (std::size_t i = 0; i < this->batch_size; i++) {
-            while (this->buffer.get_space_occupied() == 0) {
-                if (this->buffer_trace()) {
-                    this->programming_complete = true;
-                    page_address.mark_invalid_page_address();
-                    goto out;
-                }
+            while (this->page_address_ipqueue.size() == 0) {
+                std::this_thread::yield();
             }
 
-            page_address = *this->buffer.start_read_unchecked();
-            this->buffer.finish_read();
+            page_address = this->page_address_ipqueue.front();
+            if (page_address.is_exiting_page_address()) {
+                goto out;
+            }
+
+            this->page_address_ipqueue.pop();
+
             if (static_cast<std::uintptr_t>(page_address) == 0) {
                 page_address.mark_invalid_page_address();
                 continue;
@@ -594,9 +543,8 @@ namespace osprey::memprog {
     out:
         std::pair<util::PageAddress, std::set<util::PageAddress>> unmap_page_address = this->get_unmap_page_address();
         page_set.insert(unmap_page_address.second.begin(), unmap_page_address.second.end());
-        return {(page_set.size() > 0 && unmap_page_address.first.is_exiting_page_address())
-                    ? util::PageAddress(static_cast<std::uintptr_t>(unmap_page_address.first))
-                    : unmap_page_address.first,
+        return {unmap_page_address.first.is_exiting_page_address() ? util::PageAddress::make_empty_page_address()
+                                                                   : unmap_page_address.first,
                 page_set};
     }
 

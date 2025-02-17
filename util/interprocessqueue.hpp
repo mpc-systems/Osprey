@@ -38,6 +38,7 @@ namespace osprey::util {
 
         // reg file only
         std::atomic<bool> flushing = false;
+        std::atomic<bool> loading = false;
 
         void flush_file_buffer() {
             if (!is_shm && queue_data->size > 0) {
@@ -61,6 +62,37 @@ namespace osprey::util {
                 queue_data->head = 0;
                 queue_data->tail = 0;
                 queue_data->size = 0;
+            }
+        }
+
+        void load_file_buffer() {
+            if (!is_shm && queue_data->size == 0) {
+                std::size_t total_bytes = QUEUE_SIZE * sizeof(T);
+                std::size_t read_bytes = 0;
+                while (read_bytes < total_bytes) {
+                    ssize_t rv =
+                        read(this->fd,
+                             reinterpret_cast<void*>(reinterpret_cast<std::uintptr_t>(queue_data->data) + read_bytes),
+                             total_bytes - read_bytes);
+                    if (rv < 0) {
+                        if (errno != EAGAIN) {
+                            throw std::system_error(errno, std::generic_category(), "read");
+                        }
+                    } else if (rv == 0) {
+                        std::cerr << "EOF" << std::endl;
+                        break;
+                    } else {
+                        read_bytes += rv;
+                    }
+                }
+
+                if (read_bytes % sizeof(T) != 0) {
+                    throw std::runtime_error("Invalid data in file");
+                }
+
+                queue_data->tail = 0;
+                queue_data->head = 0;
+                queue_data->size = read_bytes / sizeof(T);
             }
         }
 
@@ -88,6 +120,15 @@ namespace osprey::util {
                 }
             } else {
                 sem_mutex = nullptr;
+
+                if ((flags & O_ACCMODE) == O_RDONLY) {
+                    if (!loading.exchange(true)) {
+                        std::thread([this] {
+                            load_file_buffer();
+                            loading = false;
+                        }).detach();
+                    }
+                }
             }
         }
 
@@ -150,6 +191,23 @@ namespace osprey::util {
                 queue_data->head = (queue_data->head + 1) % QUEUE_SIZE;
                 queue_data->size--;
                 sem_post(sem_mutex);
+            } else {
+                if (queue_data->size == 0) {
+                    throw std::runtime_error("Queue is empty");
+                }
+                T& obj = *reinterpret_cast<T*>(&queue_data->data[queue_data->head]);
+                obj.~T();
+                queue_data->head = (queue_data->head + 1) % QUEUE_SIZE;
+                queue_data->size--;
+
+                if (queue_data->size == 0) {
+                    if (!loading.exchange(true)) {
+                        std::thread([this] {
+                            load_file_buffer();
+                            loading = false;
+                        }).detach();
+                    }
+                }
             }
         }
 
@@ -165,7 +223,10 @@ namespace osprey::util {
                 sem_post(sem_mutex);
                 return result;
             } else {
-                throw std::runtime_error("front operation is not supported for file fd.");
+                if (queue_data->size == 0) {
+                    throw std::runtime_error("Queue is empty");
+                }
+                return *reinterpret_cast<T*>(&queue_data->data[queue_data->head]);
             }
         }
 
@@ -187,7 +248,7 @@ namespace osprey::util {
                 sem_post(sem_mutex);
                 return s;
             } else {
-                return flushing ? this->capacity() : queue_data->size;
+                return flushing ? this->capacity() : (loading ? 0 : queue_data->size);
             }
         }
 
