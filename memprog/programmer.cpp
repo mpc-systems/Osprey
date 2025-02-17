@@ -376,7 +376,7 @@ namespace osprey::memprog {
         poll_fds[1].events = POLLIN;
 
         for (;;) {
-            int rv = poll(poll_fds, 3, -1);
+            int rv = poll(poll_fds, 2, -1);
             if (rv == -1) {
                 throw std::system_error(errno, std::generic_category(), "poll");
             }
