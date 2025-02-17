@@ -100,13 +100,27 @@ void launch_speculative_process(SpeculativeProcessInfo& speculative_info, Osprey
     /* For communicating memory access patterns, etc. */
     int memprog_fds[2];
     if (speculative_memprog_fd == -1) {
-        if (pipe2(memprog_fds, O_NONBLOCK) != 0) {
-            std::perror("pipe2");
+        // if (pipe2(memprog_fds, O_NONBLOCK) != 0) {
+        //     std::perror("pipe2");
+        //     std::exit(EXIT_FAILURE);
+        // }
+
+        // if (fcntl(memprog_fds[0], F_SETPIPE_SZ, 1024 * 1024) == -1) {
+        //     std::perror("fcntl");
+        //     std::exit(EXIT_FAILURE);
+        // }
+
+        std::string shm_name = osprey::util::QUEUE_NAME + "_shm";
+        int shm_fd = shm_open(shm_name.c_str(), O_CREAT | O_RDWR, 0666);
+        if (shm_fd == -1) {
+            std::perror("shm_open");
             std::exit(EXIT_FAILURE);
         }
 
-        if (fcntl(memprog_fds[0], F_SETPIPE_SZ, 1024 * 1024) == -1) {
-            std::perror("fcntl");
+        memprog_fds[0] = shm_fd;
+        memprog_fds[1] = dup(shm_fd);
+        if (memprog_fds[1] == -1) {
+            std::perror("dup");
             std::exit(EXIT_FAILURE);
         }
     } else {

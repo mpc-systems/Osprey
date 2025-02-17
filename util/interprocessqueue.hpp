@@ -2,13 +2,13 @@
 #define OSPREY_UTIL_INTERPROCESSQUEUE_HPP
 
 #include <fcntl.h>
-#include <semaphore.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -23,7 +23,7 @@ namespace osprey::util {
         struct QueueData {
             size_t head;
             size_t tail;
-            size_t size;
+            std::atomic<size_t> size;
             typename std::aligned_storage<sizeof(T), alignof(T)>::type data[QUEUE_SIZE];
         };
 
@@ -33,16 +33,14 @@ namespace osprey::util {
 
         // shm only
         const std::string shm_name = QUEUE_NAME + "_shm";
-        const std::string sem_mutex_name = QUEUE_NAME + "_mutex";
-        sem_t* sem_mutex;
 
         // reg file only
         std::atomic<bool> flushing = false;
         std::atomic<bool> loading = false;
 
         void flush_file_buffer() {
-            if (!is_shm && queue_data->size > 0) {
-                std::size_t total_bytes = queue_data->size * sizeof(T);
+            if (!is_shm && queue_data->size.load() > 0) {
+                std::size_t total_bytes = queue_data->size.load() * sizeof(T);
                 std::size_t written_bytes = 0;
                 while (written_bytes < total_bytes) {
                     ssize_t rv = write(
@@ -61,12 +59,12 @@ namespace osprey::util {
 
                 queue_data->head = 0;
                 queue_data->tail = 0;
-                queue_data->size = 0;
+                queue_data->size.store(0);
             }
         }
 
         void load_file_buffer() {
-            if (!is_shm && queue_data->size == 0) {
+            if (!is_shm && queue_data->size.load() == 0) {
                 std::size_t total_bytes = QUEUE_SIZE * sizeof(T);
                 std::size_t read_bytes = 0;
                 while (read_bytes < total_bytes) {
@@ -92,34 +90,29 @@ namespace osprey::util {
 
                 queue_data->tail = 0;
                 queue_data->head = 0;
-                queue_data->size = read_bytes / sizeof(T);
+                queue_data->size.store(read_bytes / sizeof(T));
             }
         }
 
     public:
         InterProcessQueue(int fd) : fd(fd) {
             shm_unlink(shm_name.c_str());
-            sem_unlink(sem_mutex_name.c_str());
 
             int flags = fcntl(fd, F_GETFL);
             is_shm = (flags & O_ACCMODE) == O_RDWR;
-
-            queue_data = new QueueData();
-            queue_data->head = 0;
-            queue_data->tail = 0;
-            queue_data->size = 0;
 
             if (is_shm) {
                 ftruncate(fd, sizeof(QueueData));
                 queue_data =
                     static_cast<QueueData*>(mmap(0, sizeof(QueueData), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
-
-                sem_mutex = sem_open(sem_mutex_name.c_str(), O_CREAT, 0666, 1);
-                if (sem_mutex == SEM_FAILED) {
-                    throw std::runtime_error("Failed to open semaphore");
-                }
+                queue_data->head = 0;
+                queue_data->tail = 0;
+                queue_data->size.store(0);
             } else {
-                sem_mutex = nullptr;
+                queue_data = new QueueData();
+                queue_data->head = 0;
+                queue_data->tail = 0;
+                queue_data->size.store(0);
 
                 if ((flags & O_ACCMODE) == O_RDONLY) {
                     if (!loading.exchange(true)) {
@@ -140,9 +133,6 @@ namespace osprey::util {
             if (is_shm) {
                 munmap(queue_data, sizeof(QueueData));
                 shm_unlink(shm_name.c_str());
-
-                sem_close(sem_mutex);
-                sem_unlink(sem_mutex_name.c_str());
             } else {
                 delete queue_data;
             }
@@ -150,15 +140,12 @@ namespace osprey::util {
 
         void push(const T& value) {
             if (is_shm) {
-                sem_wait(sem_mutex);
-                if (queue_data->size >= QUEUE_SIZE) {
-                    sem_post(sem_mutex);
+                if (this->size() >= QUEUE_SIZE) {
                     throw std::runtime_error("Queue is full");
                 }
                 new (&queue_data->data[queue_data->tail]) T(value);
                 queue_data->tail = (queue_data->tail + 1) % QUEUE_SIZE;
-                queue_data->size++;
-                sem_post(sem_mutex);
+                queue_data->size.fetch_add(1);
             } else {
                 if (this->size() >= this->capacity()) {
                     throw std::runtime_error("Queue is full");
@@ -166,7 +153,7 @@ namespace osprey::util {
 
                 new (&queue_data->data[queue_data->tail]) T(value);
                 queue_data->tail = (queue_data->tail + 1) % QUEUE_SIZE;
-                queue_data->size++;
+                queue_data->size.fetch_add(1);
 
                 if (this->size() == QUEUE_SIZE) {
                     if (!flushing.exchange(true)) {
@@ -181,26 +168,23 @@ namespace osprey::util {
 
         void pop() {
             if (is_shm) {
-                sem_wait(sem_mutex);
-                if (queue_data->size == 0) {
-                    sem_post(sem_mutex);
+                if (this->size() == 0) {
                     throw std::runtime_error("Queue is empty");
                 }
                 T& obj = *reinterpret_cast<T*>(&queue_data->data[queue_data->head]);
                 obj.~T();
                 queue_data->head = (queue_data->head + 1) % QUEUE_SIZE;
-                queue_data->size--;
-                sem_post(sem_mutex);
+                queue_data->size.fetch_sub(1);
             } else {
-                if (queue_data->size == 0) {
+                if (this->size() == 0) {
                     throw std::runtime_error("Queue is empty");
                 }
                 T& obj = *reinterpret_cast<T*>(&queue_data->data[queue_data->head]);
                 obj.~T();
                 queue_data->head = (queue_data->head + 1) % QUEUE_SIZE;
-                queue_data->size--;
+                queue_data->size.fetch_sub(1);
 
-                if (queue_data->size == 0) {
+                if (queue_data->size.load() == 0) {
                     if (!loading.exchange(true)) {
                         std::thread([this] {
                             load_file_buffer();
@@ -213,17 +197,14 @@ namespace osprey::util {
 
         T front() const {
             if (is_shm) {
-                sem_wait(sem_mutex);
-                if (queue_data->size == 0) {
-                    sem_post(sem_mutex);
+                if (this->size() == 0) {
                     throw std::runtime_error("Queue is empty");
                 }
                 T& obj = *reinterpret_cast<T*>(&queue_data->data[queue_data->head]);
                 T result = obj;
-                sem_post(sem_mutex);
                 return result;
             } else {
-                if (queue_data->size == 0) {
+                if (this->size() == 0) {
                     throw std::runtime_error("Queue is empty");
                 }
                 return *reinterpret_cast<T*>(&queue_data->data[queue_data->head]);
@@ -232,9 +213,7 @@ namespace osprey::util {
 
         bool empty() const {
             if (is_shm) {
-                sem_wait(sem_mutex);
-                bool is_empty = (queue_data->size == 0);
-                sem_post(sem_mutex);
+                bool is_empty = (this->size() == 0);
                 return is_empty;
             } else {
                 return this->size() == 0;
@@ -243,12 +222,9 @@ namespace osprey::util {
 
         size_t size() const {
             if (is_shm) {
-                sem_wait(sem_mutex);
-                size_t s = queue_data->size;
-                sem_post(sem_mutex);
-                return s;
+                return queue_data->size.load();
             } else {
-                return flushing ? this->capacity() : (loading ? 0 : queue_data->size);
+                return flushing ? this->capacity() : (loading ? 0 : queue_data->size.load());
             }
         }
 
