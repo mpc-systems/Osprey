@@ -27,7 +27,7 @@
 #include <cstdlib>
 
 #include "lib/page.hpp"
-#include "util/stats.hpp"
+#include "util/streamstats.hpp"
 
 namespace osprey::lib {
     constexpr const std::uintptr_t content_oblivious_memory_region_base = UINT64_C(0x0000620000000000);

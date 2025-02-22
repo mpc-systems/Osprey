@@ -24,7 +24,7 @@
 #include <cstdlib>
 
 #include "memprog/handler.hpp"
-#include "util/stats.hpp"
+#include "util/streamstats.hpp"
 
 namespace osprey::memprog {
     /**

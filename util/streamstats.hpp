@@ -19,7 +19,7 @@
  */
 
 /**
- * @file util/stats.hpp
+ * @file util/streamstats.hpp
  * @brief Utilities for statistics collection from MAGE, relicensed for
  * Osprey, with specialization for measuring disjoint latencies.
  */

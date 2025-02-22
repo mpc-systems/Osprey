@@ -41,7 +41,7 @@
 #include "util/address.hpp"
 #include "util/fifoset.hpp"
 #include "util/ringqueue.hpp"
-#include "util/stats.hpp"
+#include "util/streamstats.hpp"
 
 namespace osprey::memprog {
     enum ProgrammerState {
