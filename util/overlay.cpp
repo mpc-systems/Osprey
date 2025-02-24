@@ -26,8 +26,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <boost/random/random_device.hpp>
-#include <boost/random/uniform_int_distribution.hpp>
+// #include <boost/random/random_device.hpp>
+// #include <boost/random/uniform_int_distribution.hpp>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -35,6 +35,7 @@
 #include <iostream>
 #include <ostream>
 #include <unordered_map>
+#include <random>
 
 #include "lib/environment.hpp"
 
@@ -102,8 +103,8 @@ namespace osprey::util {
         std::string chars("abcdefghijklmnopqrstuvwxyz"
                           "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                           "1234567890");
-        boost::random::random_device rng;
-        boost::random::uniform_int_distribution<> index_dist(0, chars.size() - 1);
+        std::random_device rng;
+        std::uniform_int_distribution<> index_dist(0, chars.size() - 1);
         std::string rand_s;
         for (int i = 0; i < overlay_dir_rand_len; ++i) {
             rand_s += chars[index_dist(rng)];
