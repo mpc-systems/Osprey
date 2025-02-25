@@ -120,7 +120,7 @@ namespace osprey::memprog {
         std::size_t prev_rss_kb;
         std::size_t prev_rss_kb_swapout;
 
-        util::InterProcessQueue<util::PageAddress, 1024 * 1024 * 32> page_address_ipqueue;
+        util::InterProcessQueue<util::PageAddress, 1024> page_address_ipqueue;
 
         inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() {
             return this->swapin_page_sets[0];

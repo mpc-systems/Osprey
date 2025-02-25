@@ -73,7 +73,7 @@ namespace osprey::memprog {
         std::queue<util::PageAddress> page_address_buffer;
         AccessHandler& next;
 
-        util::InterProcessQueue<util::PageAddress, 1024 * 1024 * 32> page_address_ipqueue;
+        util::InterProcessQueue<util::PageAddress, 1024> page_address_ipqueue;
         std::atomic<bool> writing;
     };
 
