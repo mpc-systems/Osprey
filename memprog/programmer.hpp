@@ -69,6 +69,8 @@ namespace osprey::memprog {
         util::DisjointLatencyStreamStats reclaim_latencies;
         util::DisjointLatencyStreamStats prefetch_latencies;
         util::DisjointLatencyStreamStats prefault_latencies;
+        util::DisjointLatencyStreamStats pause_latencies;
+        util::DisjointLatencyStreamStats unpause_latencies;
 
         util::DisjointLatencyStreamStats madv_willneed_latencies;
         util::DisjointLatencyStreamStats madv_populate_latencies;

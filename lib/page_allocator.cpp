@@ -167,13 +167,13 @@ namespace osprey::lib {
         }
 
         void bind_to_core(int core_id) {
-            cpu_set_t cpuset;
-            CPU_ZERO(&cpuset);
-            CPU_SET(core_id, &cpuset);
-            if (sched_setaffinity(0, sizeof(cpuset), &cpuset) != 0) {
-                osprey_fail_perror("sched_setaffinity");
-            }
-            return;
+            // cpu_set_t cpuset;
+            // CPU_ZERO(&cpuset);
+            // CPU_SET(core_id, &cpuset);
+            // if (sched_setaffinity(0, sizeof(cpuset), &cpuset) != 0) {
+            //     osprey_fail_perror("sched_setaffinity");
+            // }
+            // return;
         }
 
         void* memory_region;
@@ -519,27 +519,43 @@ namespace osprey::lib {
         const Environment& env = Environment::get();
         if (env.is_speculative_mode()) {
             return std::make_unique<SpeculativePageAllocator>();
-        } else {
+        } else if (env.is_programmed_mode()) {
             return std::make_unique<RegularPageAllocator>();
         }
+        return nullptr;
     }
 
     static std::unique_ptr<PageAllocator> page_allocator = create_page_allocator();
 
     void* content_oblivious_page_allocate(std::size_t num_pages) {
+        if (page_allocator == nullptr) {
+            return mmap(nullptr, num_pages * page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        }
         return page_allocator->allocate_pages(num_pages);
     }
 
     void content_oblivious_page_drop(void* ptr, std::size_t num_pages) {
+        if (page_allocator == nullptr) {
+            munmap(ptr, num_pages * page_size);
+            return;
+        }
         page_allocator->drop_pages(ptr, num_pages);
     }
 
     void content_oblivious_address_range(struct iovec* iov) {
+        if (page_allocator == nullptr) {
+            iov->iov_base = nullptr;
+            iov->iov_len = 0;
+        }
         iov->iov_base = reinterpret_cast<void*>(content_oblivious_memory_region_base);
         iov->iov_len = page_allocator->get_total_bytes_allocated();
     }
 
     void content_oblivious_record_access(std::pair<std::uint64_t, util::PageAddress> page_address) {
+        if (page_allocator == nullptr) {
+            return;
+        }
+
         if (static_cast<uintptr_t>(page_address.second) < lib::content_oblivious_memory_region_base ||
             static_cast<uintptr_t>(page_address.second) >
                 lib::content_oblivious_memory_region_base + lib::content_oblivious_memory_region_size) {
@@ -547,9 +563,6 @@ namespace osprey::lib {
         }
         page_allocator->record_access(page_address);
     }
-
-    util::DisjointLatencyStreamStats ContentObliviousFaultWatcherPause::pause_stats("UFFD Pause", true);
-    util::DisjointLatencyStreamStats ContentObliviousFaultWatcherPause::unpause_stats("UFFD Unpause", true);
 
     ContentObliviousFaultWatcherPause::ContentObliviousFaultWatcherPause() {
         this->pause_watching();
@@ -560,22 +573,30 @@ namespace osprey::lib {
     }
 
     void ContentObliviousFaultWatcherPause::pause_watching() {
-        ContentObliviousFaultWatcherPause::pause_stats.start_event();
+        if (page_allocator == nullptr) {
+            return;
+        }
+
         if (ioctl(page_allocator->get_fault_fd(), UFFDIO_PAUSE, nullptr) != 0) {
             throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_PAUSE)");
         }
-        ContentObliviousFaultWatcherPause::pause_stats.finish_event();
     }
 
     void ContentObliviousFaultWatcherPause::unpause_watching() {
-        ContentObliviousFaultWatcherPause::unpause_stats.start_event();
+        if (page_allocator == nullptr) {
+            return;
+        }
+
         if (ioctl(page_allocator->get_fault_fd(), UFFDIO_UNPAUSE, nullptr) != 0) {
             throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_UNPAUSE)");
         }
-        ContentObliviousFaultWatcherPause::unpause_stats.finish_event();
     }
 
     static void siguser1_handler(int signum) {
+        if (page_allocator == nullptr) {
+            return;
+        }
+
         // std::cerr << "Received SIGUSR1 from " << gettid() << " pause status: " << page_allocator->is_paused()
         //           << " program_tid: " << page_allocator->get_program_tid() << std::endl;
         if (signum == SIGUSR1) {

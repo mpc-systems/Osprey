@@ -59,7 +59,8 @@ namespace osprey::memprog {
           prefault_latencies("prefault", print_stats), madv_willneed_latencies("madv_willneed", print_stats),
           madv_populate_latencies("madv_populate", print_stats), madv_pageout_latencies("madv_pageout", print_stats),
           madv_reclaim_latencies("madv_reclaim", print_stats),
-          update_page_set_latencies("update_page_set", print_stats) {
+          update_page_set_latencies("update_page_set", print_stats), pause_latencies("UFFD Pause", true),
+          unpause_latencies("UFFD Unpause", true) {
         if (target_pid <= 0) {
             this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
             if (this->pagemap_fd == -1) {
@@ -660,11 +661,16 @@ namespace osprey::memprog {
         page_set.erase(this->prefault_page_set().first);
         merge_pages_rw(page_set, iovecs);
         {
-            lib::ContentObliviousFaultWatcherPause pause;
+            this->pause_latencies.start_event();
+            lib::ContentObliviousFaultWatcherPause* pause = new lib::ContentObliviousFaultWatcherPause();
+            this->pause_latencies.finish_event();
             for (std::pair<bool, struct iovec>& iov : iovecs) {
                 this->prefault_pages(reinterpret_cast<std::uintptr_t>(iov.second.iov_base), iov.second.iov_len,
                                      iov.first);
             }
+            this->unpause_latencies.start_event();
+            delete pause;
+            this->unpause_latencies.finish_event();
         }
     }
 
