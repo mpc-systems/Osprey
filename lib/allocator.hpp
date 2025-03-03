@@ -132,6 +132,31 @@ namespace osprey::lib {
      * @param stats An AllocatorStats object.
      */
     void get_allocator_stats(osprey::lib::AllocatorStats& stats);
+
+    template <typename T>
+    class ContentObliviousAllocator : public std::allocator<T> {
+    public:
+        using value_type = T;
+        using pointer = T*;
+
+        pointer allocate(std::size_t n) {
+            return reinterpret_cast<pointer>(content_oblivious_malloc(n * sizeof(T)));
+        }
+
+        void deallocate(pointer p, std::size_t n) {
+            content_oblivious_free(p);
+        }
+    };
+
+    template <typename T, typename U>
+    bool operator==(const ContentObliviousAllocator<T>&, const ContentObliviousAllocator<U>&) {
+        return true;
+    }
+
+    template <typename T, typename U>
+    bool operator!=(const ContentObliviousAllocator<T>&, const ContentObliviousAllocator<U>&) {
+        return false;
+    }
 }
 
 #endif
