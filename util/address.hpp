@@ -246,6 +246,14 @@ namespace osprey::util {
         if (ret)                                                                                                       \
             return retval;                                                                                             \
     }
+
+#define OSPREY_TOUCH_RANGE(start, size, write, ret, retval)                                                            \
+    if (osprey::util::is_speculative) {                                                                                \
+        std::vector<std::pair<std::uintptr_t, std::size_t>> accesses = {{start, size}};                                \
+        osprey::util::record_access_range(accesses, write);                                                            \
+        if (ret)                                                                                                       \
+            return retval;                                                                                             \
+    }
 }
 
 #endif

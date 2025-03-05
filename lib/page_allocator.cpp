@@ -39,6 +39,7 @@
 #include <system_error>
 #include <thread>
 
+#include "lib/allocator.hpp"
 #include "lib/environment.hpp"
 #include "lib/page.hpp"
 #include "memprog/handler.hpp"
@@ -363,9 +364,10 @@ namespace osprey::lib {
             if (this->aliased_segment_fd == -1) {
                 osprey_fail_perror("open");
             }
-            this->memory_region = mmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
-                                       content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
-                                       MAP_SHARED | MAP_FIXED_NOREPLACE | MAP_NORESERVE, this->aliased_segment_fd, 0);
+            this->memory_region =
+                mmap(reinterpret_cast<void*>(content_oblivious_memory_region_base),
+                     content_oblivious_memory_region_size + ignored_memory_region_size, PROT_READ | PROT_WRITE,
+                     MAP_SHARED | MAP_FIXED_NOREPLACE | MAP_NORESERVE, this->aliased_segment_fd, 0);
             if (this->memory_region == MAP_FAILED) {
                 osprey_fail_perror("mmap");
             }
@@ -478,6 +480,7 @@ namespace osprey::lib {
 
                 pftracer.consume_rb();
                 if (pftracer.queue_size() > window_size) {
+                    std::cerr << "Queue size: " << pftracer.queue_size() << std::endl;
                     this->pause_program_thread();
                 }
 

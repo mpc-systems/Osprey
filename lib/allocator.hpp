@@ -133,6 +133,8 @@ namespace osprey::lib {
      */
     void get_allocator_stats(osprey::lib::AllocatorStats& stats);
 
+    void content_oblivious_address_range(struct iovec* iov);
+
     template <typename T>
     class ContentObliviousAllocator : public std::allocator<T> {
     public:
