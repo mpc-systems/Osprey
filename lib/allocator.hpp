@@ -129,6 +129,8 @@ namespace osprey::lib {
 
     bool content_oblivious_enabeled();
 
+    bool content_oblivious_is_speculative();
+
     /**
      * @brief Provides memory efficiency statistics for the allocator.
      *
