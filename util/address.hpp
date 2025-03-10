@@ -191,6 +191,9 @@ namespace osprey::util {
         clock_gettime(CLOCK_MONOTONIC, &ts);
         std::uint64_t timestamp = ts.tv_sec * 1000000000 + ts.tv_nsec;
         for (std::pair<std::uintptr_t, std::size_t> access : accesses) {
+            if (access.second == 0) {
+                continue;
+            }
             for (std::uintptr_t i = PageAddress::mask_page_address(access.first); i < access.first + access.second;
                  i += lib::page_size) {
                 PageAddress page_address(i);

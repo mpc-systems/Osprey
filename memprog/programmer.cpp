@@ -159,7 +159,8 @@ namespace osprey::memprog {
     }
 
     void MemoryProgrammer::clean_pages(std::uintptr_t page_address, std::size_t page_size) {
-        // std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size << std::dec
+        // std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
+        // std::dec
         //           << std::endl;
         this->madv_pageout_latencies.start_event();
 

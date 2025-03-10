@@ -176,6 +176,10 @@ namespace osprey::lib {
         }
     }
 
+    bool content_oblivious_enabeled() {
+        return Environment::get().is_speculative_mode() || Environment::get().is_programmed_mode();
+    }
+
     void get_allocator_stats(osprey::lib::AllocatorStats& stats) {
         slab_allocator->get_allocator_statistics(stats);
     }

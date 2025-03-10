@@ -24,6 +24,7 @@
 #include <boost/dynamic_bitset.hpp>
 #include <cstdint>
 #include <cstdlib>
+#include <iostream>
 #include <map>
 #include <unordered_map>
 
@@ -125,6 +126,8 @@ namespace osprey::lib {
      * @return A pointer to the resized allocation, or nullptr on failure.
      */
     void* content_oblivious_realloc(void* ptr, std::size_t size);
+
+    bool content_oblivious_enabeled();
 
     /**
      * @brief Provides memory efficiency statistics for the allocator.
