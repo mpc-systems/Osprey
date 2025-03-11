@@ -26,8 +26,11 @@
 #include <cstdlib>
 #include <iostream>
 #include <map>
+#include <queue>
 #include <unordered_map>
 
+#include "lib/page.hpp"
+#include "lib/page_allocator.hpp"
 #include "lib/priority_queue.hpp"
 
 namespace osprey::lib {
@@ -140,6 +143,94 @@ namespace osprey::lib {
 
     void content_oblivious_address_range(struct iovec* iov);
 
+    template <std::size_t unit>
+    class MemoryAllocator {
+    public:
+        void* allocate(std::size_t size) {
+            std::size_t aligned_size = MemoryAllocator::nextPowerOf2(size);
+            if (aligned_size > page_size) {
+                return content_oblivious_page_allocate((size + page_size - 1) >> page_shift);
+            }
+            return reinterpret_cast<void*>(
+                find_slot(this->free_lists[MemoryAllocator::getPowerOf2(aligned_size) - MemoryAllocator::unit_power],
+                          aligned_size));
+        }
+
+        void deallocate(void* p, std::size_t size) {
+            std::size_t aligned_size = MemoryAllocator::nextPowerOf2(size);
+            if (aligned_size > page_size) {
+                content_oblivious_page_drop(p, (size + page_size - 1) >> page_shift);
+            } else {
+                this->free_lists[MemoryAllocator::getPowerOf2(aligned_size) - MemoryAllocator::unit_power].push(
+                    reinterpret_cast<std::uintptr_t>(p));
+            }
+        }
+
+    private:
+        std::uintptr_t find_slot(std::queue<std::uintptr_t>& free_list, std::size_t size) {
+            if (free_list.empty()) {
+                std::uintptr_t page = reinterpret_cast<std::uintptr_t>(content_oblivious_page_allocate(1));
+                for (std::uintptr_t p = page; p < page + page_size; p += size) {
+                    free_list.push(p);
+                }
+            }
+
+            std::uintptr_t slot = free_list.front();
+            free_list.pop();
+            return slot;
+        }
+
+        static inline std::size_t nextPowerOf2(std::size_t x) {
+            if (x == 0)
+                return unit;
+            x = (x + unit - 1) & ~(unit - 1);
+            x--;
+            x |= x >> 1;
+            x |= x >> 2;
+            x |= x >> 4;
+            x |= x >> 8;
+            x |= x >> 16;
+#if defined(__SIZEOF_SIZE_T__) && __SIZEOF_SIZE_T__ == 8
+            x |= x >> 32; // Additional step for 64-bit architectures
+#endif
+            return x + 1;
+        }
+
+        static inline std::size_t getPowerOf2(std::size_t x) {
+#if defined(__GNUC__) || defined(__clang__)
+            return __builtin_ctzll(x); // Fastest way (O(1) using CPU instruction)
+#elif defined(_MSC_VER)
+            unsigned long index;
+            _BitScanForward64(&index, x);
+            return index;
+#else
+            std::size_t power = 0;
+            while (x > 1) {
+                x >>= 1;
+                power++;
+            }
+            return power;
+#endif
+        }
+
+        static constexpr std::size_t get_slot_num() {
+            static_assert((page_size / unit) * unit == page_size, "unit must be a divisor of page_size");
+            return page_size / unit;
+        }
+
+        template <std::size_t N, std::size_t power = 0>
+        struct GetPowerOf2 : GetPowerOf2<(N >> 1), power + 1> {};
+
+        template <std::size_t power>
+        struct GetPowerOf2<1, power> {
+            static constexpr std::size_t value = power;
+        };
+
+        static constexpr std::size_t unit_power = GetPowerOf2<unit>::value;
+
+        std::array<std::queue<std::uintptr_t>, get_slot_num()> free_lists;
+    };
+
     template <typename T>
     class ContentObliviousAllocator : public std::allocator<T> {
     public:
@@ -147,12 +238,17 @@ namespace osprey::lib {
         using pointer = T*;
 
         pointer allocate(std::size_t n) {
-            return reinterpret_cast<pointer>(content_oblivious_malloc(n * sizeof(T)));
+            return reinterpret_cast<pointer>(memory_allocator.allocate(n * sizeof(T)));
+            // return reinterpret_cast<pointer>(content_oblivious_malloc(n * sizeof(T)));
         }
 
         void deallocate(pointer p, std::size_t n) {
-            content_oblivious_free(p);
+            memory_allocator.deallocate(p, n * sizeof(T));
+            // content_oblivious_free(p);
         }
+
+    private:
+        inline static MemoryAllocator<128> memory_allocator = MemoryAllocator<128>();
     };
 
     template <typename T, typename U>
