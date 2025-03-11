@@ -37,7 +37,8 @@ namespace osprey::lib {
 
         this->actual_bytes_needed += object_size;
 
-        std::uint64_t num_pages = ((object_size * min_objects_per_slab) + page_size - 1) / page_size;
+        std::uint64_t num_pages =
+            std::max(((object_size * min_objects_per_slab) + page_size - 1) / page_size, min_pages_per_slab);
         FreeSlabsStore& slab_store = this->slabs_store[object_size];
 
         FreeSlotCount free_slot_count;

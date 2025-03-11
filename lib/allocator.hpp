@@ -41,6 +41,7 @@ namespace osprey::lib {
 
     static constexpr bool const slab_allocator_debug = false;
     constexpr const std::uint64_t min_objects_per_slab = UINT64_C(8);
+    constexpr const std::uint64_t min_pages_per_slab = UINT64_C(512);
 
     struct Slab {
         SlabPageAddress pages;
@@ -238,13 +239,13 @@ namespace osprey::lib {
         using pointer = T*;
 
         pointer allocate(std::size_t n) {
-            return reinterpret_cast<pointer>(memory_allocator.allocate(n * sizeof(T)));
-            // return reinterpret_cast<pointer>(content_oblivious_malloc(n * sizeof(T)));
+            // return reinterpret_cast<pointer>(memory_allocator.allocate(n * sizeof(T)));
+            return reinterpret_cast<pointer>(content_oblivious_malloc(n * sizeof(T)));
         }
 
         void deallocate(pointer p, std::size_t n) {
-            memory_allocator.deallocate(p, n * sizeof(T));
-            // content_oblivious_free(p);
+            // memory_allocator.deallocate(p, n * sizeof(T));
+            content_oblivious_free(p);
         }
 
     private:
