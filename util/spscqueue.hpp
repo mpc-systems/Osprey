@@ -9,7 +9,7 @@
 #include <stdexcept>
 
 namespace osprey::util {
-    template <typename T, size_t BATCH_SIZE = 64>
+    template <typename T, size_t BATCH_SIZE = 1024>
     class SPSCQueue {
     private:
         struct Node {
@@ -91,24 +91,10 @@ namespace osprey::util {
         ~SPSCQueue() {
             // Cleanup main queue
             Node* curr = head.load(std::memory_order_relaxed);
-            while (curr) {
+            while (curr != tail.load(std::memory_order_relaxed)) {
                 Node* next = curr->next.load(std::memory_order_relaxed);
                 if (curr->has_value)
                     reinterpret_cast<T*>(&curr->data)->~T();
-                ::operator delete(curr);
-                curr = next;
-            }
-
-            // Cleanup freelist
-            curr = usingFreeList.load(std::memory_order_relaxed);
-            while (curr) {
-                Node* next = curr->next.load(std::memory_order_relaxed);
-                ::operator delete(curr);
-                curr = next;
-            }
-            curr = preparingFreeList.load(std::memory_order_relaxed);
-            while (curr) {
-                Node* next = curr->next.load(std::memory_order_relaxed);
                 ::operator delete(curr);
                 curr = next;
             }
