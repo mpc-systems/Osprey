@@ -23,9 +23,9 @@ namespace osprey::util {
         std::atomic<Node*> tail;
 
         // Freelist pointers (SPSC model)
-        std::atomic<Node*> freeHead;  // Consumer (pop) side
-        std::atomic<Node*> freeTail;  // Producer (push) side
-        
+        std::atomic<Node*> usingFreeList;
+        std::atomic<Node*> preparingFreeList;
+
         std::atomic<size_t> count;
 
         void bulkAllocateNodes() {
@@ -37,50 +37,45 @@ namespace osprey::util {
                 newNodes[i].next.store(&newNodes[i + 1], std::memory_order_relaxed);
             }
 
-            // Add to freelist (consumer side)
+            // Add to freelist
             Node* lastNode = &newNodes[BATCH_SIZE - 1];
-            lastNode->next.store(freeHead.load(std::memory_order_relaxed), std::memory_order_relaxed);
-            freeHead.store(&newNodes[0], std::memory_order_release);
+            lastNode->next.store(usingFreeList.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            usingFreeList.store(&newNodes[0], std::memory_order_release);
         }
 
         Node* acquireNode() {
-            // Consumer (pop) side
-            Node* node = freeHead.load(std::memory_order_acquire);
+            Node* node = usingFreeList.load(std::memory_order_acquire);
             if (node) {
-                freeHead.store(node->next.load(std::memory_order_relaxed), std::memory_order_relaxed);
+                usingFreeList.store(node->next.load(std::memory_order_relaxed), std::memory_order_relaxed);
                 return node;
             }
 
-            // Try to steal from producer's list
-            Node* tail = freeTail.exchange(nullptr, std::memory_order_acquire);
-            if (tail) {
-                // Reverse link order
-                Node* prev = nullptr;
-                while (tail) {
-                    Node* next = tail->next.load(std::memory_order_relaxed);
-                    tail->next.store(prev, std::memory_order_relaxed);
-                    prev = tail;
-                    tail = next;
-                }
-                freeHead.store(prev, std::memory_order_release);
-                return acquireNode();  // Recursive but guaranteed to succeed
+            // Try to steal from preparing list, if not, bulk allocate
+            Node* preparingFreeHead = preparingFreeList.exchange(nullptr, std::memory_order_acquire);
+            if (preparingFreeHead) {
+                usingFreeList.store(preparingFreeHead, std::memory_order_release);
+            } else {
+                bulkAllocateNodes();
             }
 
-            bulkAllocateNodes();
-            return acquireNode();
+            node = usingFreeList.load(std::memory_order_acquire);
+            if (node) {
+                usingFreeList.store(node->next.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            }
+            return node;
         }
 
         void releaseNode(Node* node) noexcept {
-            // Producer (push) side
-            node->next.store(nullptr, std::memory_order_relaxed);
-            
-            Node* oldTail = freeTail.load(std::memory_order_relaxed);
-            if (oldTail) {
-                oldTail->next.store(node, std::memory_order_relaxed);
-            } else {
-                freeHead.store(node, std::memory_order_release);  // Update consumer visible head
+            Node* preparingFreeHead = preparingFreeList.load(std::memory_order_relaxed);
+            if (preparingFreeHead) {
+                node->next.store(preparingFreeHead, std::memory_order_relaxed);
+                if (preparingFreeList.compare_exchange_weak(preparingFreeHead, node, std::memory_order_release,
+                                                            std::memory_order_relaxed)) {
+                    return;
+                }
             }
-            freeTail.store(node, std::memory_order_release);
+            node->next.store(nullptr, std::memory_order_relaxed);
+            preparingFreeList.store(node, std::memory_order_release);
         }
 
     public:
@@ -89,8 +84,8 @@ namespace osprey::util {
             std::memset(dummy, 0, sizeof(Node));
             head.store(dummy, std::memory_order_relaxed);
             tail.store(dummy, std::memory_order_relaxed);
-            freeHead.store(nullptr, std::memory_order_relaxed);
-            freeTail.store(nullptr, std::memory_order_relaxed);
+            usingFreeList.store(nullptr, std::memory_order_relaxed);
+            preparingFreeList.store(nullptr, std::memory_order_relaxed);
         }
 
         ~SPSCQueue() {
@@ -105,7 +100,13 @@ namespace osprey::util {
             }
 
             // Cleanup freelist
-            curr = freeHead.load(std::memory_order_relaxed);
+            curr = usingFreeList.load(std::memory_order_relaxed);
+            while (curr) {
+                Node* next = curr->next.load(std::memory_order_relaxed);
+                ::operator delete(curr);
+                curr = next;
+            }
+            curr = preparingFreeList.load(std::memory_order_relaxed);
             while (curr) {
                 Node* next = curr->next.load(std::memory_order_relaxed);
                 ::operator delete(curr);
@@ -133,19 +134,18 @@ namespace osprey::util {
 
             T value = std::move(*reinterpret_cast<T*>(&next->data));
             head.store(next, std::memory_order_release);
-            
-            // Recycle node through producer's freelist
+
             if (oldHead->has_value) {
                 reinterpret_cast<T*>(&oldHead->data)->~T();
                 oldHead->has_value = false;
             }
             releaseNode(oldHead);
-            
+
             count.fetch_sub(1, std::memory_order_relaxed);
             return value;
         }
 
-		T front() {
+        T front() {
             Node* currentHead = head.load(std::memory_order_acquire);
             Node* next = currentHead->next.load(std::memory_order_acquire);
             if (!next)
