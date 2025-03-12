@@ -38,6 +38,16 @@ struct {
     __uint(max_entries, MAX_RB_ENTRIES);
 } rb SEC(".maps");
 
+static __always_inline long get_flags() {
+    long sz;
+
+    if (!wakeup_rb_size)
+        return 0;
+
+    sz = bpf_ringbuf_query(&rb, BPF_RB_AVAIL_DATA);
+    return sz >= wakeup_rb_size ? BPF_RB_FORCE_WAKEUP : BPF_RB_NO_WAKEUP;
+}
+
 SEC("tp/exceptions/page_fault_user")
 int handle_tp(struct trace_event_raw_x86_exceptions* ctx) {
     int pid = bpf_get_current_pid_tgid() >> 32;
@@ -57,7 +67,7 @@ int handle_tp(struct trace_event_raw_x86_exceptions* ctx) {
     page_address[0] = bpf_ktime_get_ns();
     page_address[1] = mask_page_address(ctx->address);
     page_address[1] |= (ctx->error_code & (1 << 1)) ? write_page_address : 0;
-    bpf_ringbuf_submit(page_address, BPF_RB_FORCE_WAKEUP);
+    bpf_ringbuf_submit(page_address, get_flags());
 
     return 0;
 }

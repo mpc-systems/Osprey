@@ -463,7 +463,6 @@ namespace osprey::lib {
             };
 
             for (;;) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 int rv = poll(&poll_exit, 1, 0);
                 if (rv == -1) {
                     throw std::system_error(errno, std::generic_category(), "poll");
@@ -474,15 +473,16 @@ namespace osprey::lib {
                     goto exit;
                 }
 
-                struct timespec ts;
-                clock_gettime(CLOCK_MONOTONIC, &ts);
-                std::uint64_t timestamp = ts.tv_sec * 1000000000 + ts.tv_nsec;
-
+                pftracer.poll_rb(100);
                 pftracer.consume_rb();
-                if (pftracer.queue_size() > window_size) {
+                if (pftracer.queue_size() > window_size * 2) {
                     std::cerr << "Queue size: " << pftracer.queue_size() << std::endl;
                     this->pause_program_thread();
                 }
+
+                struct timespec ts;
+                clock_gettime(CLOCK_MONOTONIC, &ts);
+                std::uint64_t timestamp = ts.tv_sec * 1000000000 + ts.tv_nsec;
 
                 pf_counts += handle_access_before(timestamp);
 
