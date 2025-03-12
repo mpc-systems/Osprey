@@ -50,12 +50,14 @@ namespace osprey::lib {
             free_slot_count = (page_size * num_pages) / object_size;
             Slab* new_slab = new Slab{base_page_addr, free_slot_count, object_size, num_pages};
             slab = new_slab;
-            this->slab_lookup[base_page_addr] = slab;
+            this->slabs_mapping[(slab->pages - content_oblivious_memory_region_base) /
+                                (page_size * min_pages_per_slab)] = slab;
             slab_store.available_slabs.insert(free_slot_count, slab->pages);
         } else {
             const std::pair<FreeSlotCount, SlabPageAddress>& fullest_slab = slab_store.available_slabs.min();
             free_slot_count = fullest_slab.first;
-            slab = this->slab_lookup[fullest_slab.second];
+            slab = this->slabs_mapping[(fullest_slab.second - content_oblivious_memory_region_base) /
+                                       (page_size * min_pages_per_slab)];
         }
 
         if constexpr (slab_allocator_debug) {
@@ -80,15 +82,9 @@ namespace osprey::lib {
         SlabPageAddress ptr_addr = reinterpret_cast<std::uintptr_t>(ptr);
 
         ObjectSize object_size;
-        auto slab_lookup_it = this->slab_lookup.upper_bound(ptr_addr);
-        if (slab_lookup_it == this->slab_lookup.begin()) {
-            osprey::lib::osprey_fail("Address does not correspond to an allocation");
-        }
-        assert(!this->slab_lookup.empty());
-        slab_lookup_it--;
-        assert(slab_lookup_it != this->slab_lookup.end());
 
-        Slab* slab = slab_lookup_it->second;
+        Slab* slab =
+            this->slabs_mapping[(ptr_addr - content_oblivious_memory_region_base) / (page_size * min_pages_per_slab)];
         object_size = slab->object_size;
         if (ptr_addr < slab->pages || ptr_addr > (slab->pages + (page_size * slab->num_pages))) {
             osprey::lib::osprey_fail("Address does not correspond to an allocation");
@@ -108,14 +104,9 @@ namespace osprey::lib {
         SlabPageAddress ptr_addr = reinterpret_cast<std::uintptr_t>(ptr);
 
         ObjectSize object_size;
-        auto slab_lookup_it = this->slab_lookup.upper_bound(ptr_addr);
-        if (slab_lookup_it == this->slab_lookup.begin()) {
-            return 0;
-        }
-        assert(!this->slab_lookup.empty());
-        slab_lookup_it--;
-        assert(slab_lookup_it != this->slab_lookup.end());
-        Slab* slab = slab_lookup_it->second;
+
+        Slab* slab =
+            this->slabs_mapping[(ptr_addr - content_oblivious_memory_region_base) / (page_size * min_pages_per_slab)];
         if (!(ptr_addr < slab->pages || ptr_addr > (slab->pages + (page_size * slab->num_pages)))) {
             return slab->object_size;
         }
@@ -125,9 +116,9 @@ namespace osprey::lib {
 
     void SlabAllocator::get_allocator_statistics(AllocatorStats& stats) {
         stats.num_slab_stores = this->slabs_store.size();
-        stats.num_slabs = this->slab_lookup.size();
+        stats.num_slabs = 0;
         stats.slab_store_metadata_size = this->slabs_store.size() * sizeof(FreeSlabsStore);
-        stats.slab_metadata_size = this->slab_lookup.size() * sizeof(Slab);
+        stats.slab_metadata_size = 0;
         stats.num_slab_pages_allocated = this->num_slab_pages_allocated;
         stats.num_slab_bytes_allocated = this->num_slab_pages_allocated * page_size;
         stats.actual_bytes_needed = this->actual_bytes_needed;

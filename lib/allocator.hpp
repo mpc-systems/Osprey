@@ -87,7 +87,8 @@ namespace osprey::lib {
 
     private:
         std::unordered_map<ObjectSize, FreeSlabsStore> slabs_store;
-        std::map<SlabPageAddress, Slab*> slab_lookup;
+        std::array<Slab*, (content_oblivious_memory_region_size / page_size) / min_pages_per_slab> slabs_mapping = {
+            nullptr};
 
         /* Statistics */
         std::uint64_t actual_bytes_needed;
