@@ -37,6 +37,9 @@ namespace osprey::memprog {
         }
         virtual void handle_access(util::PageAddress page_address) = 0;
         virtual void finish() = 0;
+        virtual bool paused() {
+            return false;
+        }
     };
 
     void read_accesses(int input_fd, AccessHandler& handler);
@@ -67,10 +70,10 @@ namespace osprey::memprog {
 
         void handle_access(util::PageAddress page_address) override;
         void finish() override;
+        bool paused() override;
 
     private:
         int fd;
-        std::queue<util::PageAddress> page_address_buffer;
         AccessHandler& next;
 
         util::InterProcessQueue<util::PageAddress, 1024 * 1024 * 32> page_address_ipqueue;

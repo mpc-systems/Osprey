@@ -87,24 +87,14 @@ namespace osprey::memprog {
     }
 
     OutputAccessHandler::OutputAccessHandler(int output_fd, AccessHandler& next_handler)
-        : fd(output_fd), next(next_handler), page_address_buffer(), page_address_ipqueue(fd), writing(false) {
+        : fd(output_fd), next(next_handler), page_address_ipqueue(fd), writing(false) {
     }
 
     void OutputAccessHandler::handle_access(util::PageAddress page_access) {
-        if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity()) {
-            while (this->page_address_buffer.size() > 0) {
-                this->page_address_ipqueue.push(this->page_address_buffer.front());
-                this->page_address_buffer.pop();
-                if (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
-                    break;
-                }
-            }
-        }
+        this->page_address_ipqueue.push(page_access);
 
-        if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity()) {
-            this->page_address_ipqueue.push(page_access);
-        } else {
-            this->page_address_buffer.push(page_access);
+        if (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
+            this->page_address_ipqueue.pause();
         }
 
         this->next.handle_access(page_access);
@@ -113,21 +103,22 @@ namespace osprey::memprog {
     void OutputAccessHandler::finish() {
         std::cerr << "Finished in OutputAccessHandler" << std::endl;
 
-        this->page_address_buffer.push(util::PageAddress::make_exiting_page_address());
+        std::cerr << "Remain ipqueue size: " << this->page_address_ipqueue.size() << std::endl;
 
-        while (!this->page_address_buffer.empty()) {
-            while (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
-                std::this_thread::yield();
-            }
-            this->page_address_ipqueue.push(this->page_address_buffer.front());
-            this->page_address_buffer.pop();
+        while (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
+            std::this_thread::yield();
         }
+        this->page_address_ipqueue.push(util::PageAddress::make_exiting_page_address());
 
         this->page_address_ipqueue.deconstruct();
 
         std::cerr << "Finished emptying buffer in OutputAccessHandler" << std::endl;
         close(this->fd);
         this->next.finish();
+    }
+
+    bool OutputAccessHandler::paused() {
+        return this->page_address_ipqueue.paused();
     }
 
     OutputStreamAccessHandler::OutputStreamAccessHandler(std::ostream& output_stream, AccessHandler& next_handler)

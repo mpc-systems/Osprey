@@ -24,6 +24,7 @@ namespace osprey::util {
             size_t head;
             size_t tail;
             std::atomic<size_t> size;
+            std::atomic<bool> pause;
             typename std::aligned_storage<sizeof(T), alignof(T)>::type data[QUEUE_SIZE];
         };
 
@@ -60,6 +61,7 @@ namespace osprey::util {
                 queue_data->head = 0;
                 queue_data->tail = 0;
                 queue_data->size.store(0);
+                queue_data->pause.store(false);
             }
         }
 
@@ -91,6 +93,7 @@ namespace osprey::util {
                 queue_data->tail = 0;
                 queue_data->head = 0;
                 queue_data->size.store(read_bytes / sizeof(T));
+                queue_data->pause.store(false);
             }
         }
 
@@ -226,6 +229,18 @@ namespace osprey::util {
             } else {
                 return flushing ? this->capacity() : (loading ? 0 : queue_data->size.load());
             }
+        }
+
+        void pause() {
+            queue_data->pause.store(true);
+        }
+
+        void unpause() {
+            queue_data->pause.store(false);
+        }
+
+        bool paused() {
+            return queue_data->pause.load();
         }
 
         constexpr size_t capacity() const {

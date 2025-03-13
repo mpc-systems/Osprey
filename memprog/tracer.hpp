@@ -41,6 +41,9 @@ namespace osprey::memprog {
         MicrosetTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
         void handle_access(util::PageAddress page_address) override;
         void finish() override;
+        bool paused() override;
+
+        void handle_remain_access(util::PageAddress page_address);
 
         void set_window_size(std::size_t window_size);
 

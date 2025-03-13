@@ -26,14 +26,14 @@
 #include "util/address.hpp"
 
 namespace osprey::pftracer {
-    static thread_local std::queue<std::pair<std::uint64_t, util::PageAddress>> page_queue;
+    static thread_local std::deque<std::pair<std::uint64_t, util::PageAddress>> page_queue;
 
     static int process_pf_event(void* ctx, void* data, size_t data_sz) {
         if (data_sz != sizeof(long unsigned int) * 2 || data == NULL) {
             return 0;
         }
 
-        page_queue.push(
+        page_queue.push_back(
             {static_cast<long unsigned int*>(data)[0], util::PageAddress(static_cast<long unsigned int*>(data)[1])});
 
         return 0;
@@ -98,11 +98,17 @@ namespace osprey::pftracer {
         }
 
         void queue_pop() {
-            page_queue.pop();
+            page_queue.pop_front();
         }
 
         bool queue_empty() {
             return page_queue.empty();
+        }
+
+        void queue_foreach(std::function<void(std::pair<std::uint64_t, util::PageAddress>&)> func) {
+            for (auto& page : page_queue) {
+                func(page);
+            }
         }
 
     private:

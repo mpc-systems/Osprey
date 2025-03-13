@@ -61,6 +61,16 @@ namespace osprey::memprog {
         this->next.finish();
     }
 
+    bool MicrosetTracer::paused() {
+        return this->next.paused();
+    }
+
+    void MicrosetTracer::handle_remain_access(util::PageAddress page_address) {
+        if (this->current_microset.size() == this->max_microset_size) {
+            this->drain_microset();
+        }
+    }
+
     void MicrosetTracer::set_window_size(std::size_t window_size) {
         if (this->current_microset.size() > window_size) {
             this->drain_microset();

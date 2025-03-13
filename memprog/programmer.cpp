@@ -524,8 +524,11 @@ namespace osprey::memprog {
         std::set<util::PageAddress> page_set;
         util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
         for (std::size_t i = 0; i < this->batch_size; i++) {
-            while (this->page_address_ipqueue.size() == 0) {
-                std::this_thread::yield();
+            if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity() / 2) {
+                this->page_address_ipqueue.unpause();
+                while (this->page_address_ipqueue.size() == 0) {
+                    std::this_thread::yield();
+                }
             }
 
             page_address = this->page_address_ipqueue.front();

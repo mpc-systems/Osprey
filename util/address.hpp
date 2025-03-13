@@ -138,6 +138,14 @@ namespace osprey::util {
             this->page_address_ |= asyncop_page_address;
         }
 
+        inline bool is_nofree_page_address() const {
+            return this->page_address_ & nofree_page_address;
+        }
+
+        inline void mark_nofree_page_address() {
+            this->page_address_ |= nofree_page_address;
+        }
+
         static constexpr const std::uintptr_t uintptr_unit = 1;
 
         static constexpr const std::uintptr_t invalid_page_address = uintptr_unit << 63;
@@ -149,6 +157,7 @@ namespace osprey::util {
         static constexpr const std::uintptr_t prefetched_page_address = uintptr_unit << 1;
         static constexpr const std::uintptr_t cleaned_page_address = uintptr_unit << 2;
         static constexpr const std::uintptr_t asyncop_page_address = uintptr_unit << 3;
+        static constexpr const std::uintptr_t nofree_page_address = uintptr_unit << 4;
 
         static std::uintptr_t mask_page_address(std::uintptr_t page_address) {
             return page_address & lib::page_base_mask & ((uintptr_unit << 48) - 1);

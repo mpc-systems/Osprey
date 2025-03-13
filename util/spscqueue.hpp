@@ -1,12 +1,15 @@
 #ifndef OSPREY_UTIL_SPSCQUEUE_HPP
 #define OSPREY_UTIL_SPSCQUEUE_HPP
 
+#include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstring>
 #include <iostream>
 #include <memory>
 #include <new>
 #include <stdexcept>
+#include <type_traits>
 
 namespace osprey::util {
     template <typename T, size_t BATCH_SIZE = 1024>
@@ -147,5 +150,76 @@ namespace osprey::util {
             return size() == 0;
         }
     };
+
+    template <typename T, size_t Capacity = 1024 * 64>
+    class SPSCQueueFixed {
+    public:
+        SPSCQueueFixed() : head_(0), tail_(0), producer_waiting_(false) {
+        }
+
+        ~SPSCQueueFixed() {
+            while (!empty()) {
+                pop();
+            }
+        }
+
+        void push(const T& value) {
+            maybe_wait();
+            new (&buffer_[tail_.load(std::memory_order_relaxed)]) T(value);
+            tail_.store((tail_.load(std::memory_order_relaxed) + 1) % Capacity, std::memory_order_release);
+        }
+
+        T pop() {
+            if (empty())
+                throw std::runtime_error("Queue is empty");
+            size_t head_index = head_.load(std::memory_order_relaxed);
+            T value = std::move(*reinterpret_cast<T*>(&buffer_[head_index]));
+            reinterpret_cast<T*>(&buffer_[head_index])->~T();
+            head_.store((head_index + 1) % Capacity, std::memory_order_release);
+            maybe_wake();
+            return value;
+        }
+
+        T front() {
+            if (empty())
+                throw std::runtime_error("Queue is empty");
+            return *reinterpret_cast<T*>(&buffer_[head_.load(std::memory_order_acquire)]);
+        }
+
+        size_t size() const {
+            size_t head = head_.load(std::memory_order_acquire);
+            size_t tail = tail_.load(std::memory_order_acquire);
+            return (tail >= head) ? (tail - head) : (Capacity - head + tail);
+        }
+
+        bool empty() const {
+            return head_.load(std::memory_order_acquire) == tail_.load(std::memory_order_relaxed);
+        }
+
+    private:
+        void maybe_wait() {
+            while ((tail_.load(std::memory_order_relaxed) + 1) % Capacity == head_.load(std::memory_order_acquire)) {
+                producer_waiting_.store(true, std::memory_order_relaxed);
+                std::unique_lock<std::mutex> lock(mutex_);
+                cond_producer_.wait(lock);
+                producer_waiting_.store(false, std::memory_order_relaxed);
+                std::cerr << "Woke up" << std::endl;
+            }
+        }
+
+        void maybe_wake() {
+            if (producer_waiting_.load(std::memory_order_relaxed) && size() <= Capacity / 2) {
+                cond_producer_.notify_one();
+            }
+        }
+
+        typename std::aligned_storage<sizeof(T), alignof(T)>::type buffer_[Capacity];
+        std::atomic<size_t> head_;
+        std::atomic<size_t> tail_;
+        std::atomic<bool> producer_waiting_;
+        mutable std::mutex mutex_;
+        std::condition_variable cond_producer_;
+    };
+
 }
 #endif
