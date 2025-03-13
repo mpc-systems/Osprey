@@ -17,7 +17,7 @@
 namespace osprey::util {
     constexpr std::string QUEUE_NAME = "/shared_queue";
 
-    template <typename T, size_t QUEUE_SIZE>
+    template <typename T, size_t QUEUE_SIZE = 1024 * 1024>
     class InterProcessQueue {
     private:
         struct QueueData {

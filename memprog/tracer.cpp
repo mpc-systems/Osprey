@@ -69,6 +69,7 @@ namespace osprey::memprog {
         if (this->current_microset.size() == this->max_microset_size) {
             this->drain_microset();
         }
+        this->current_microset.insert(static_cast<std::uintptr_t>(page_address));
     }
 
     void MicrosetTracer::set_window_size(std::size_t window_size) {
