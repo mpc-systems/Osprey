@@ -66,7 +66,7 @@ namespace osprey::memprog {
     }
 
     void MicrosetTracer::handle_remain_access(util::PageAddress page_address) {
-        if (this->current_microset.size() == this->max_microset_size) {
+        if (this->current_microset.size() >= this->max_microset_size / 16) {
             this->drain_microset();
         }
         this->current_microset.insert(static_cast<std::uintptr_t>(page_address));

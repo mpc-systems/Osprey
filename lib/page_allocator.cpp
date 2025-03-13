@@ -423,36 +423,45 @@ namespace osprey::lib {
             osprey::pftracer::PFTracerWrapper pftracer(window_size, content_oblivious_memory_region_base,
                                                        content_oblivious_memory_region_size, target_pid);
 
-            std::function<std::size_t(std::uint64_t)> handle_access_before =
-                [this, &pftracer, &microset_tracer](std::uint64_t timestamp) {
-                    std::size_t address_counts = 0;
-                    while (!microset_tracer->paused()) {
-                        std::pair<std::uint64_t, util::PageAddress> ebpf_page_address =
-                            (pftracer.queue_empty()) ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
-                                                                      util::PageAddress::make_empty_page_address())
-                                                     : pftracer.queue_front();
-                        std::pair<std::uint64_t, util::PageAddress> user_page_address =
-                            (this->recorded_accesses.size() == 0)
-                                ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
-                                                 util::PageAddress::make_empty_page_address())
-                                : this->recorded_accesses.front();
-
-                        if (ebpf_page_address.first > timestamp && user_page_address.first > timestamp) {
+            auto handle_access_before = [this, &pftracer, &microset_tracer]<bool force>(
+                                            std::integral_constant<bool, force>, std::uint64_t timestamp) {
+                std::size_t address_counts = 0;
+                while (true) {
+                    if (microset_tracer->paused()) {
+                        if constexpr (force) {
+                            while (microset_tracer->paused()) {
+                                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                            }
+                        } else {
                             break;
                         }
-
-                        if (ebpf_page_address.first < user_page_address.first) {
-                            microset_tracer->handle_access(ebpf_page_address.second);
-                            pftracer.queue_pop();
-                        } else {
-                            microset_tracer->handle_access(user_page_address.second);
-                            this->recorded_accesses.pop();
-                        }
-
-                        address_counts += 1;
                     }
-                    return address_counts;
-                };
+                    std::pair<std::uint64_t, util::PageAddress> ebpf_page_address =
+                        (pftracer.queue_empty()) ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
+                                                                  util::PageAddress::make_empty_page_address())
+                                                 : pftracer.queue_front();
+                    std::pair<std::uint64_t, util::PageAddress> user_page_address =
+                        (this->recorded_accesses.size() == 0)
+                            ? std::make_pair(std::numeric_limits<std::uint64_t>::max(),
+                                             util::PageAddress::make_empty_page_address())
+                            : this->recorded_accesses.front();
+
+                    if (ebpf_page_address.first > timestamp && user_page_address.first > timestamp) {
+                        break;
+                    }
+
+                    if (ebpf_page_address.first < user_page_address.first) {
+                        microset_tracer->handle_access(ebpf_page_address.second);
+                        pftracer.queue_pop();
+                    } else {
+                        microset_tracer->handle_access(user_page_address.second);
+                        this->recorded_accesses.pop();
+                    }
+
+                    address_counts += 1;
+                }
+                return address_counts;
+            };
 
             for (;;) {
                 int rv = poll(&poll_exit, 1, 0);
@@ -475,7 +484,7 @@ namespace osprey::lib {
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 std::uint64_t timestamp = ts.tv_sec * 1000000000 + ts.tv_nsec;
 
-                pf_counts += handle_access_before(timestamp);
+                pf_counts += handle_access_before(std::integral_constant<bool, false>(), timestamp);
                 if (microset_tracer->paused()) {
                     pftracer.queue_foreach(
                         [this, &microset_tracer](std::pair<std::uint64_t, util::PageAddress>& page_address) {
@@ -488,7 +497,8 @@ namespace osprey::lib {
             }
 
         exit:
-            pf_counts += handle_access_before(std::numeric_limits<std::uint64_t>::max() - 1);
+            pf_counts += handle_access_before(std::integral_constant<bool, true>(),
+                                              std::numeric_limits<std::uint64_t>::max() - 1);
 
             std::cerr << "Total page faults: " << pf_counts << std::endl;
             microset_tracer->finish();
