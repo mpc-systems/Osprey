@@ -467,9 +467,9 @@ namespace osprey::lib {
 
                 pftracer.poll_rb(100);
                 pftracer.consume_rb();
-                if (pftracer.queue_size() > window_size * 2) {
-                    std::cerr << "Queue size: " << pftracer.queue_size() << std::endl;
-                }
+                // if (pftracer.queue_size() > window_size * 2) {
+                //     std::cerr << "Queue size: " << pftracer.queue_size() << std::endl;
+                // }
 
                 struct timespec ts;
                 clock_gettime(CLOCK_MONOTONIC, &ts);

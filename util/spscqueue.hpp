@@ -151,7 +151,7 @@ namespace osprey::util {
         }
     };
 
-    template <typename T, size_t Capacity = 1024 * 64>
+    template <typename T, size_t Capacity = 1024 * 256>
     class SPSCQueueFixed {
     public:
         SPSCQueueFixed() : head_(0), tail_(0), producer_waiting_(false) {

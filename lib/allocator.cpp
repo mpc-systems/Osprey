@@ -124,7 +124,34 @@ namespace osprey::lib {
         stats.actual_bytes_needed = this->actual_bytes_needed;
     }
 
-    static std::unique_ptr<SlabAllocator> slab_allocator = std::make_unique<SlabAllocator>();
+    class DefaultAllocator : public BaseAllocator {
+    public:
+        void* allocate_object(ObjectSize object_size) override {
+            return std::malloc(object_size);
+        }
+
+        void free_object(void* ptr) override {
+            std::free(ptr);
+        }
+
+        virtual ObjectSize get_object_size(void* ptr) override {
+            return 0;
+        }
+
+        virtual void get_allocator_statistics(AllocatorStats& stats) override {
+            return;
+        }
+    };
+
+    std::unique_ptr<BaseAllocator> create_allocator() {
+        if (Environment::get().is_speculative_mode() || Environment::get().is_programmed_mode()) {
+            return std::make_unique<SlabAllocator>();
+        } else {
+            return std::make_unique<DefaultAllocator>();
+        }
+    }
+
+    static std::unique_ptr<BaseAllocator> slab_allocator = create_allocator();
 
     void* content_oblivious_malloc(std::size_t size) {
         return slab_allocator->allocate_object(size);

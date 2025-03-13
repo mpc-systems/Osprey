@@ -76,14 +76,23 @@ namespace osprey::lib {
         };
     };
 
-    class SlabAllocator {
+    class BaseAllocator {
     public:
-        void* allocate_object(ObjectSize object_size);
-        void free_object(void* ptr);
-        ObjectSize get_object_size(void* ptr);
+        virtual void* allocate_object(ObjectSize object_size) = 0;
+        virtual void free_object(void* ptr) = 0;
+        virtual ObjectSize get_object_size(void* ptr) = 0;
+        virtual void get_allocator_statistics(AllocatorStats& stats) = 0;
+        virtual ~BaseAllocator() = default;
+    };
+
+    class SlabAllocator : public BaseAllocator {
+    public:
+        void* allocate_object(ObjectSize object_size) override;
+        void free_object(void* ptr) override;
+        ObjectSize get_object_size(void* ptr) override;
 
         /* Statistics */
-        void get_allocator_statistics(AllocatorStats& stats);
+        void get_allocator_statistics(AllocatorStats& stats) override;
 
     private:
         std::unordered_map<ObjectSize, FreeSlabsStore> slabs_store;
