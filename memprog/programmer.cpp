@@ -379,43 +379,6 @@ namespace osprey::memprog {
 		return oblivious_rss_kb;
 	}
 
-	void program_memory_with_buffered_trace(PageFaultWatcher& watcher, MemoryProgrammer& programmer, int exit_fd) {
-		struct pollfd poll_fds[2];
-
-		poll_fds[0].fd = watcher.get_userfaultfd_fd();
-		poll_fds[0].events = POLLIN;
-
-		poll_fds[1].fd = exit_fd;
-		poll_fds[1].events = POLLIN;
-
-		for (;;) {
-			int rv = poll(poll_fds, 2, -1);
-			if (rv == -1) {
-				throw std::system_error(errno, std::generic_category(), "poll");
-			}
-
-			if (poll_fds[0].revents != 0) {
-				if (poll_fds[0].revents != POLLIN) {
-					std::cerr << "Unexpected poll flags on userfaultfd file descriptor: " << std::hex << "0x"
-							  << poll_fds[0].revents << std::dec << std::endl;
-					return;
-				}
-
-				if (watcher.handle_pending_faults(programmer)) {
-					goto exit;
-				}
-			}
-
-			if (poll_fds[1].revents != 0) {
-				/* Exit signal */
-				goto exit;
-			}
-		}
-
-	exit:
-		programmer.finish();
-	}
-
 	Buffered3POProgrammer::Buffered3POProgrammer(
 		pid_t target_pid, int trace_fd, std::size_t mem_limit_low, std::size_t mem_limit_high,
 		std::size_t mem_limit_max, std::size_t prefetch_batch_size, bool print_stats

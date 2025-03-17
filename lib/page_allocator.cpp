@@ -270,9 +270,7 @@ namespace osprey::lib {
 						-1, memprog_fd, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
 						env.get_batch_size(), true
 					);
-					program_memory_with_buffered_trace(
-						*this->watcher, buffered_3po_programmer, this->fault_handler_exit_fd
-					);
+					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, buffered_3po_programmer);
 					break;
 				}
 				case ProgrammingAlgorithm::Unrecognized:
