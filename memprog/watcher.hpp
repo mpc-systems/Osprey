@@ -22,6 +22,7 @@
 #define OSPREY_MEMPROG_WATCHER_HPP_
 
 #include <cstdlib>
+#include <functional>
 
 #include "memprog/handler.hpp"
 #include "util/streamstats.hpp"
@@ -40,7 +41,7 @@ namespace osprey::memprog {
 
 		void unwatch_virtual_address_range(void* address, std::size_t length);
 
-		bool handle_pending_faults(AccessHandler& next_handler, std::size_t batch_size = userfaultfd_batch_size);
+		bool handle_pending_faults(std::size_t batch_size = userfaultfd_batch_size);
 
 		inline int get_userfaultfd_fd() const {
 			return this->fault_fd;
@@ -49,6 +50,9 @@ namespace osprey::memprog {
 		void send_on_unix_socket(int unix_fd);
 		static PageFaultWatcher
 		receive_from_unix_socket(int unix_fd, const std::string& label = "", bool print_stats = false);
+
+		void finish();
+		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int)> handler_factory);
 
 	private:
 		PageFaultWatcher(int userfaultfd_fd, const std::string& label = "", bool print_stats = false);
@@ -60,9 +64,14 @@ namespace osprey::memprog {
 		util::DisjointLatencyStreamStats total_uffd_latencies;
 		util::DisjointLatencyStreamStats continue_uffd_latencies;
 		util::DisjointLatencyStreamStats zeropage_uffd_latencies;
+
+		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>> programmers;
+		std::function<std::unique_ptr<AccessHandler>(int)> handler_factory;
 	};
 
-	void handle_page_faults(PageFaultWatcher& watcher, int exit_fd, AccessHandler& next_handler);
+	void handle_page_faults(
+		PageFaultWatcher& watcher, int exit_fd, std::function<std::unique_ptr<AccessHandler>(int)> handler_factory
+	);
 }
 
 #endif

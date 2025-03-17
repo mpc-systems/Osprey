@@ -246,17 +246,19 @@ namespace osprey::lib {
 					if (close(memprog_fd) != 0) {
 						osprey_fail_perror("close(memprog_fd)");
 					}
-					memprog::NoOpSinkHandler no_op_handler;
-					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, no_op_handler);
+					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int) {
+						return std::make_unique<memprog::NoOpSinkHandler>();
+					});
 					break;
 				}
 				case ProgrammingAlgorithm::WatchDebug: {
 					if (close(memprog_fd) != 0) {
 						osprey_fail_perror("close(memprog_fd)");
 					}
-					memprog::NoOpSinkHandler no_op_handler;
-					memprog::DebugAccessHandler print_handler("Page Fault", no_op_handler);
-					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, print_handler);
+					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int) {
+						memprog::NoOpSinkHandler no_op_handler;
+						return std::make_unique<memprog::DebugAccessHandler>("Page Fault", no_op_handler);
+					});
 					break;
 				}
 				case ProgrammingAlgorithm::Parent:
@@ -266,11 +268,13 @@ namespace osprey::lib {
 					this->watcher->send_on_unix_socket(parent_comm_fd);
 					break;
 				case ProgrammingAlgorithm::Buffered3PO: {
-					memprog::Buffered3POProgrammer buffered_3po_programmer(
-						-1, memprog_fd, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
-						env.get_batch_size(), true
-					);
-					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, buffered_3po_programmer);
+					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int fd) {
+						const Environment& env = Environment::get();
+						return std::make_unique<memprog::Buffered3POProgrammer>(
+							-1, fd, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
+							env.get_batch_size(), true
+						);
+					});
 					break;
 				}
 				case ProgrammingAlgorithm::Unrecognized:
