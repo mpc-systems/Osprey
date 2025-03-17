@@ -253,10 +253,15 @@ namespace osprey::lib {
             return reinterpret_cast<pointer>(content_oblivious_malloc(n * sizeof(T)));
         }
 
-        void deallocate(pointer p, std::size_t n) {
+        void deallocate(pointer p, std::size_t n __attribute__((unused))) {
             // memory_allocator.deallocate(p, n * sizeof(T));
             content_oblivious_free(p);
         }
+
+        template <typename U>
+        struct rebind {
+            using other = ContentObliviousAllocator<U>;
+        };
 
     private:
         inline static MemoryAllocator<128> memory_allocator = MemoryAllocator<128>();

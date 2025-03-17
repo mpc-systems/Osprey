@@ -62,7 +62,7 @@ namespace osprey::util {
          * when the destructor for this StreamStats is called.
          */
         StreamStats(std::string name, bool print_stats_on_exit = false)
-            : label(name), print_on_exit(print_stats_on_exit), stat_max(0), stat_sum(0), stat_min(0), stat_count(0) {
+            : stat_max(0), stat_sum(0), stat_min(0), stat_count(0), label(name), print_on_exit(print_stats_on_exit) {
         }
 
         /**

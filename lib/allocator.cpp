@@ -39,6 +39,7 @@ namespace osprey::lib {
 
         std::uint64_t num_pages =
             std::max(((object_size * min_objects_per_slab) + page_size - 1) / page_size, min_pages_per_slab);
+        num_pages = ((num_pages + min_pages_per_slab - 1) / min_pages_per_slab) * min_pages_per_slab;
         FreeSlabsStore& slab_store = this->slabs_store[object_size];
 
         FreeSlotCount free_slot_count;
@@ -50,8 +51,11 @@ namespace osprey::lib {
             free_slot_count = (page_size * num_pages) / object_size;
             Slab* new_slab = new Slab{base_page_addr, free_slot_count, object_size, num_pages};
             slab = new_slab;
-            this->slabs_mapping[(slab->pages - content_oblivious_memory_region_base) /
-                                (page_size * min_pages_per_slab)] = slab;
+            for (std::uintptr_t addr = base_page_addr; addr < base_page_addr + (page_size * num_pages);
+                 addr += page_size * min_pages_per_slab) {
+                this->slabs_mapping[(addr - content_oblivious_memory_region_base) / (page_size * min_pages_per_slab)] =
+                    slab;
+            }
             slab_store.available_slabs.insert(free_slot_count, slab->pages);
         } else {
             const std::pair<FreeSlotCount, SlabPageAddress>& fullest_slab = slab_store.available_slabs.min();
