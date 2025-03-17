@@ -52,7 +52,7 @@ namespace osprey::memprog {
 		receive_from_unix_socket(int unix_fd, const std::string& label = "", bool print_stats = false);
 
 		void finish();
-		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int)> handler_factory);
+		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory);
 
 	private:
 		PageFaultWatcher(int userfaultfd_fd, const std::string& label = "", bool print_stats = false);
@@ -66,11 +66,11 @@ namespace osprey::memprog {
 		util::DisjointLatencyStreamStats zeropage_uffd_latencies;
 
 		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>> programmers;
-		std::function<std::unique_ptr<AccessHandler>(int)> handler_factory;
+		std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory;
 	};
 
 	void handle_page_faults(
-		PageFaultWatcher& watcher, int exit_fd, std::function<std::unique_ptr<AccessHandler>(int)> handler_factory
+		PageFaultWatcher& watcher, int exit_fd, std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory
 	);
 }
 

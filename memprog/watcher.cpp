@@ -118,7 +118,7 @@ namespace osprey::memprog {
 			std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>>::iterator handler_it =
 				this->programmers.find(ptid);
 			if (handler_it == this->programmers.end()) {
-				handler_it = this->programmers.insert(handler_it, {ptid, this->handler_factory(lib::memprog_fd)});
+				handler_it = this->programmers.insert(handler_it, {ptid, this->handler_factory(ptid, lib::memprog_fd)});
 			}
 			handler_it->second->handle_access(page_address);
 			this->page_fault_latencies.finish_event();
@@ -164,7 +164,7 @@ namespace osprey::memprog {
 	}
 
 	void handle_page_faults(
-		PageFaultWatcher& watcher, int exit_fd, std::function<std::unique_ptr<AccessHandler>(int)> handler_factory
+		PageFaultWatcher& watcher, int exit_fd, std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory
 	) {
 		watcher.set_handler_factory(handler_factory);
 
@@ -257,7 +257,8 @@ namespace osprey::memprog {
 	void PageFaultWatcher::finish() {
 	}
 
-	void PageFaultWatcher::set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int)> handler_factory) {
+	void PageFaultWatcher::set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory
+	) {
 		this->handler_factory = handler_factory;
 	}
 }

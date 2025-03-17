@@ -90,7 +90,7 @@ namespace osprey::memprog {
 	class Buffered3POProgrammer : public MemoryProgrammer {
 	public:
 		Buffered3POProgrammer(
-			pid_t target_pid, int trace_fd, std::size_t mem_limit_low, std::size_t mem_limit_high,
+			pid_t target_pid, std::uint32_t tid, int trace_fd, std::size_t mem_limit_low, std::size_t mem_limit_high,
 			std::size_t mem_limit_max, std::size_t prefetch_batch_size, bool print_stats = false
 		);
 		virtual ~Buffered3POProgrammer();
@@ -103,6 +103,8 @@ namespace osprey::memprog {
 		const std::size_t mem_limit_high;
 		const std::size_t mem_limit_max;
 		const std::size_t batch_size;
+
+		const std::uint32_t tid;
 
 		util::PageAddress key_page_address;
 

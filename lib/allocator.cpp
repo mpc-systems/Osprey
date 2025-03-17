@@ -156,14 +156,24 @@ namespace osprey::lib {
 		}
 	}
 
-	static std::unique_ptr<BaseAllocator> slab_allocator = create_allocator();
+	static std::unordered_map<std::uint32_t, std::unique_ptr<BaseAllocator>> allocators;
 
 	void* content_oblivious_malloc(std::size_t size) {
-		return slab_allocator->allocate_object(size);
+		std::uint32_t tid = gettid();
+		std::unordered_map<std::uint32_t, std::unique_ptr<BaseAllocator>>::iterator it = allocators.find(tid);
+		if (it == allocators.end()) {
+			it = allocators.insert(it, {tid, create_allocator()});
+		}
+		return it->second->allocate_object(size);
 	}
 
 	void content_oblivious_free(void* ptr) {
-		slab_allocator->free_object(ptr);
+		std::uint32_t tid = gettid();
+		std::unordered_map<std::uint32_t, std::unique_ptr<BaseAllocator>>::iterator it = allocators.find(tid);
+		if (it == allocators.end()) {
+			it = allocators.insert(it, {tid, create_allocator()});
+		}
+		it->second->free_object(ptr);
 	}
 
 	void* content_oblivious_calloc(std::size_t num_members, std::size_t size) {
@@ -186,7 +196,12 @@ namespace osprey::lib {
 			content_oblivious_free(ptr);
 			return nullptr;
 		} else {
-			std::size_t old_size = slab_allocator->get_object_size(ptr);
+			std::uint32_t tid = gettid();
+			std::unordered_map<std::uint32_t, std::unique_ptr<BaseAllocator>>::iterator it = allocators.find(tid);
+			if (it == allocators.end()) {
+				it = allocators.insert(it, {tid, create_allocator()});
+			}
+			std::size_t old_size = it->second->get_object_size(ptr);
 			if (size == old_size) {
 				return ptr;
 			}
@@ -209,6 +224,11 @@ namespace osprey::lib {
 	}
 
 	void get_allocator_stats(osprey::lib::AllocatorStats& stats) {
-		slab_allocator->get_allocator_statistics(stats);
+		std::uint32_t tid = gettid();
+		std::unordered_map<std::uint32_t, std::unique_ptr<BaseAllocator>>::iterator it = allocators.find(tid);
+		if (it == allocators.end()) {
+			it = allocators.insert(it, {tid, create_allocator()});
+		}
+		it->second->get_allocator_statistics(stats);
 	}
 }

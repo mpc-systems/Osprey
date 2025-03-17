@@ -380,11 +380,11 @@ namespace osprey::memprog {
 	}
 
 	Buffered3POProgrammer::Buffered3POProgrammer(
-		pid_t target_pid, int trace_fd, std::size_t mem_limit_low, std::size_t mem_limit_high,
+		pid_t target_pid, std::uint32_t tid, int trace_fd, std::size_t mem_limit_low, std::size_t mem_limit_high,
 		std::size_t mem_limit_max, std::size_t prefetch_batch_size, bool print_stats
 	)
 		: MemoryProgrammer(target_pid, print_stats), mem_limit_low(mem_limit_low), mem_limit_high(mem_limit_high),
-		  mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
+		  mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size), tid(tid),
 		  key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
 		  swapout_read_page_buffer(), swapout_write_page_buffer(),
 		  swapin_page_sets(3, {util::PageAddress::make_initial_page_address(), {}}),
@@ -647,7 +647,7 @@ namespace osprey::memprog {
 		merge_pages_rw(page_set, iovecs);
 		{
 			this->pause_latencies.start_event();
-			lib::ContentObliviousFaultWatcherPause* pause = new lib::ContentObliviousFaultWatcherPause();
+			lib::ContentObliviousFaultWatcherPause* pause = new lib::ContentObliviousFaultWatcherPause(this->tid);
 			this->pause_latencies.finish_event();
 			for (std::pair<bool, struct iovec>& iov : iovecs) {
 				this->prefault_pages(

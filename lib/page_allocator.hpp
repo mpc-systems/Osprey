@@ -64,12 +64,14 @@ namespace osprey::lib {
 	 */
 	class ContentObliviousFaultWatcherPause {
 	public:
-		ContentObliviousFaultWatcherPause();
+		ContentObliviousFaultWatcherPause(std::uint32_t tid);
 		~ContentObliviousFaultWatcherPause();
 
 	private:
-		void pause_watching();
-		void unpause_watching();
+		void pause_watching(std::uint32_t tid);
+		void unpause_watching(std::uint32_t tid);
+
+		const std::uint32_t tid;
 
 		static util::DisjointLatencyStreamStats pause_stats;
 		static util::DisjointLatencyStreamStats unpause_stats;

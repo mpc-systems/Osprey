@@ -151,8 +151,6 @@ namespace osprey::lib {
 		}
 
 	protected:
-		virtual void create_anonymous_mapping() = 0;
-
 		void unmap_region() {
 			int rv = munmap(
 				reinterpret_cast<void*>(content_oblivious_memory_region_base), content_oblivious_memory_region_size
@@ -213,7 +211,7 @@ namespace osprey::lib {
 		}
 
 	private:
-		void create_anonymous_mapping() override {
+		void create_anonymous_mapping() {
 			/*
 			 * Reserve the entire mapping up front. Guarantees that the
 			 * kernel won't use this part of the address space to satisfy
@@ -246,7 +244,7 @@ namespace osprey::lib {
 					if (close(memprog_fd) != 0) {
 						osprey_fail_perror("close(memprog_fd)");
 					}
-					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int) {
+					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int, int) {
 						return std::make_unique<memprog::NoOpSinkHandler>();
 					});
 					break;
@@ -255,7 +253,7 @@ namespace osprey::lib {
 					if (close(memprog_fd) != 0) {
 						osprey_fail_perror("close(memprog_fd)");
 					}
-					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int) {
+					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int, int) {
 						memprog::NoOpSinkHandler no_op_handler;
 						return std::make_unique<memprog::DebugAccessHandler>("Page Fault", no_op_handler);
 					});
@@ -268,10 +266,10 @@ namespace osprey::lib {
 					this->watcher->send_on_unix_socket(parent_comm_fd);
 					break;
 				case ProgrammingAlgorithm::Buffered3PO: {
-					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int fd) {
+					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int tid, int fd) {
 						const Environment& env = Environment::get();
 						return std::make_unique<memprog::Buffered3POProgrammer>(
-							-1, fd, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
+							-1, tid, fd, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
 							env.get_batch_size(), true
 						);
 					});
@@ -347,7 +345,7 @@ namespace osprey::lib {
 		}
 
 	private:
-		void create_anonymous_mapping() override {
+		void create_anonymous_mapping() {
 			/*
 			 * Reserve the entire mapping up front. Guarantees that the
 			 * kernel won't use this part of the address space to satisfy
@@ -530,79 +528,101 @@ namespace osprey::lib {
 		util::SPSCQueueFixed<std::pair<std::uint64_t, util::PageAddress>> recorded_accesses;
 	};
 
+	class DefaultPageAllocator : public PageAllocator {
+	public:
+		DefaultPageAllocator() {
+		}
+
+		virtual ~DefaultPageAllocator() {
+		}
+
+		void* allocate_pages(std::size_t num_pages) override {
+			return mmap(nullptr, num_pages * page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		}
+	};
+
 	static std::unique_ptr<PageAllocator> create_page_allocator() {
 		const Environment& env = Environment::get();
 		if (env.is_speculative_mode()) {
 			return std::make_unique<SpeculativePageAllocator>();
 		} else if (env.is_programmed_mode()) {
 			return std::make_unique<RegularPageAllocator>();
+		} else {
+			return std::make_unique<DefaultPageAllocator>();
 		}
-		return nullptr;
 	}
 
-	static std::unique_ptr<PageAllocator> page_allocator = create_page_allocator();
+	static std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>> page_allocators;
 
 	void* content_oblivious_page_allocate(std::size_t num_pages) {
-		if (page_allocator == nullptr) {
-			return mmap(nullptr, num_pages * page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		std::uint32_t tid = gettid();
+		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
+		if (it == page_allocators.end()) {
+			it = page_allocators.insert(it, {tid, create_page_allocator()});
 		}
-		return page_allocator->allocate_pages(num_pages);
+		return it->second->allocate_pages(num_pages);
 	}
 
 	void content_oblivious_page_drop(void* ptr, std::size_t num_pages) {
-		if (page_allocator == nullptr) {
-			munmap(ptr, num_pages * page_size);
-			return;
+		std::uint32_t tid = gettid();
+		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
+		if (it == page_allocators.end()) {
+			it = page_allocators.insert(it, {tid, create_page_allocator()});
 		}
-		page_allocator->drop_pages(ptr, num_pages);
+		it->second->drop_pages(ptr, num_pages);
 	}
 
 	void content_oblivious_address_range(struct iovec* iov) {
-		if (page_allocator == nullptr) {
-			iov->iov_base = nullptr;
-			iov->iov_len = 0;
+		std::uint32_t tid = gettid();
+		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
+		if (it == page_allocators.end()) {
+			it = page_allocators.insert(it, {tid, create_page_allocator()});
 		}
 		iov->iov_base = reinterpret_cast<void*>(content_oblivious_memory_region_base);
-		iov->iov_len = page_allocator->get_total_bytes_allocated();
+		iov->iov_len = it->second->get_total_bytes_allocated();
 	}
 
 	void content_oblivious_record_access(std::pair<std::uint64_t, util::PageAddress> page_address) {
-		if (page_allocator == nullptr) {
-			return;
-		}
-
 		if (static_cast<uintptr_t>(page_address.second) < lib::content_oblivious_memory_region_base ||
 			static_cast<uintptr_t>(page_address.second) >
 				lib::content_oblivious_memory_region_base + lib::content_oblivious_memory_region_size) {
 			return;
 		}
-		page_allocator->record_access(page_address);
+
+		std::uint32_t tid = gettid();
+		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
+		if (it == page_allocators.end()) {
+			it = page_allocators.insert(it, {tid, create_page_allocator()});
+		}
+		it->second->record_access(page_address);
 	}
 
-	ContentObliviousFaultWatcherPause::ContentObliviousFaultWatcherPause() {
-		this->pause_watching();
+	ContentObliviousFaultWatcherPause::ContentObliviousFaultWatcherPause(std::uint32_t tid) : tid(tid) {
+		this->pause_watching(tid);
 	}
 
 	ContentObliviousFaultWatcherPause::~ContentObliviousFaultWatcherPause() {
-		this->unpause_watching();
+		this->unpause_watching(this->tid);
 	}
 
-	void ContentObliviousFaultWatcherPause::pause_watching() {
-		if (page_allocator == nullptr) {
-			return;
+	void ContentObliviousFaultWatcherPause::pause_watching(std::uint32_t tid) {
+		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
+		if (it == page_allocators.end()) {
+			it = page_allocators.insert(it, {tid, create_page_allocator()});
 		}
 
-		if (ioctl(page_allocator->get_fault_fd(), UFFDIO_PAUSE, nullptr) != 0) {
+		if (ioctl(it->second->get_fault_fd(), UFFDIO_PAUSE, nullptr) != 0) {
 			throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_PAUSE)");
 		}
 	}
 
-	void ContentObliviousFaultWatcherPause::unpause_watching() {
-		if (page_allocator == nullptr) {
-			return;
+	void ContentObliviousFaultWatcherPause::unpause_watching(std::uint32_t tid) {
+		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
+		if (it == page_allocators.end()) {
+			it = page_allocators.insert(it, {tid, create_page_allocator()});
 		}
 
-		if (ioctl(page_allocator->get_fault_fd(), UFFDIO_UNPAUSE, nullptr) != 0) {
+		if (ioctl(it->second->get_fault_fd(), UFFDIO_UNPAUSE, nullptr) != 0) {
 			throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_UNPAUSE)");
 		}
 	}
