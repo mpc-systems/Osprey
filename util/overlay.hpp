@@ -26,36 +26,39 @@
 #include <string>
 
 namespace osprey::util {
-    static const std::string overlay_dir_prefix = "osprey-overlay";
-    static const int overlay_dir_rand_len = 8;
+	static const std::string overlay_dir_prefix = "osprey-overlay";
+	static const int overlay_dir_rand_len = 8;
 
-    static const std::string overlay_root_suffix = "/overlay-root";
-    static const std::string overlay_upper_suffix = "/overlay-upper";
-    static const std::string overlay_work_suffix = "/overlay-work";
+	static const std::string overlay_root_suffix = "/overlay-root";
+	static const std::string overlay_upper_suffix = "/overlay-upper";
+	static const std::string overlay_work_suffix = "/overlay-work";
 
-    class Overlay {
-    public:
-        static std::unique_ptr<Overlay> create_overlay();
-        void use_overlay() const;
-        void cleanup_overlay(bool preserve_dir);
-        static void delete_all_overlays();
+	class Overlay {
+	public:
+		static std::unique_ptr<Overlay> create_overlay();
+		void use_overlay() const;
+		void cleanup_overlay(bool preserve_dir);
+		static void delete_all_overlays();
 
-    private:
-        Overlay(std::string name, std::filesystem::path cwd_on_creation,
-                std::list<std::pair<std::string, std::string>> mount_lineage);
+	private:
+		Overlay(
+			std::string name, std::filesystem::path cwd_on_creation,
+			std::list<std::pair<std::string, std::string>> mount_lineage
+		);
 
-        static std::string gen_rand_overlay_name();
-        static std::list<std::pair<std::string, std::string>> discover_mount_lineage(std::filesystem::path p);
-        static void check_exists_and_make_directory(std::string directory_path);
-        void perform_mount(std::string mount_path, std::string unique_id) const;
-        static void unmount_overlay(std::list<std::pair<std::string, std::string>> mount_lineage,
-                                    const std::string& name, bool silence_err);
-        static void delete_directories(const std::string& name);
+		static std::string gen_rand_overlay_name();
+		static std::list<std::pair<std::string, std::string>> discover_mount_lineage(std::filesystem::path p);
+		static void check_exists_and_make_directory(std::string directory_path);
+		void perform_mount(std::string mount_path, std::string unique_id) const;
+		static void unmount_overlay(
+			std::list<std::pair<std::string, std::string>> mount_lineage, const std::string& name, bool silence_err
+		);
+		static void delete_directories(const std::string& name);
 
-        std::string name;
-        std::filesystem::path cwd_on_creation;
-        std::list<std::pair<std::string, std::string>> mount_lineage;
-    };
+		std::string name;
+		std::filesystem::path cwd_on_creation;
+		std::list<std::pair<std::string, std::string>> mount_lineage;
+	};
 }
 
 #endif

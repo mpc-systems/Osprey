@@ -25,38 +25,38 @@
 #include <cstdint>
 
 namespace osprey::lib {
-    constexpr const std::size_t page_shift = 12;
-    constexpr const std::size_t page_size = static_cast<std::size_t>(1) << page_shift;
-    constexpr const std::uintptr_t page_offset_mask = static_cast<std::uintptr_t>(page_size) - 1;
-    constexpr const std::uintptr_t page_base_mask = ~page_offset_mask;
+	constexpr const std::size_t page_shift = 12;
+	constexpr const std::size_t page_size = static_cast<std::size_t>(1) << page_shift;
+	constexpr const std::uintptr_t page_offset_mask = static_cast<std::uintptr_t>(page_size) - 1;
+	constexpr const std::uintptr_t page_base_mask = ~page_offset_mask;
 
-    constexpr static inline std::uintptr_t page_number(std::uintptr_t address) {
-        return address >> page_shift;
-    }
+	constexpr static inline std::uintptr_t page_number(std::uintptr_t address) {
+		return address >> page_shift;
+	}
 
-    static inline std::uintptr_t page_number(const void* address) {
-        return page_number(reinterpret_cast<std::uintptr_t>(address));
-    }
+	static inline std::uintptr_t page_number(const void* address) {
+		return page_number(reinterpret_cast<std::uintptr_t>(address));
+	}
 
-    constexpr static inline std::uintptr_t page_offset(std::uintptr_t address) {
-        return address & page_offset_mask;
-    }
+	constexpr static inline std::uintptr_t page_offset(std::uintptr_t address) {
+		return address & page_offset_mask;
+	}
 
-    static inline std::uintptr_t page_offset(const void* address) {
-        return page_offset(reinterpret_cast<std::uintptr_t>(address));
-    }
+	static inline std::uintptr_t page_offset(const void* address) {
+		return page_offset(reinterpret_cast<std::uintptr_t>(address));
+	}
 
-    constexpr static inline std::uintptr_t page_address(std::uintptr_t page_number) {
-        return page_number >> page_shift;
-    }
+	constexpr static inline std::uintptr_t page_address(std::uintptr_t page_number) {
+		return page_number >> page_shift;
+	}
 
-    constexpr static inline std::uintptr_t page_base(std::uintptr_t address) {
-        return address & page_base_mask;
-    }
+	constexpr static inline std::uintptr_t page_base(std::uintptr_t address) {
+		return address & page_base_mask;
+	}
 
-    static inline std::uintptr_t page_base(const void* address) {
-        return page_base(reinterpret_cast<std::uintptr_t>(address));
-    }
+	static inline std::uintptr_t page_base(const void* address) {
+		return page_base(reinterpret_cast<std::uintptr_t>(address));
+	}
 }
 
 #endif

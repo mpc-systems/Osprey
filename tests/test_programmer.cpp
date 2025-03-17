@@ -30,39 +30,39 @@
 
 class MemoryProgrammerTester : public osprey::memprog::MemoryProgrammer {
 public:
-    MemoryProgrammerTester() : osprey::memprog::MemoryProgrammer(-1) {
-    }
+	MemoryProgrammerTester() : osprey::memprog::MemoryProgrammer(-1) {
+	}
 
-    void handle_access(osprey::util::PageAddress page_address) override {
-    }
+	void handle_access(osprey::util::PageAddress page_address) override {
+	}
 
-    void finish() override {
-    }
+	void finish() override {
+	}
 
-    bool is_mapped(std::uintptr_t address) {
-        return this->MemoryProgrammer::is_mapped(address);
-    }
+	bool is_mapped(std::uintptr_t address) {
+		return this->MemoryProgrammer::is_mapped(address);
+	}
 
-    void unmap_page(std::uintptr_t page_address) {
-        return this->MemoryProgrammer::unmap_page(page_address);
-    }
+	void unmap_page(std::uintptr_t page_address) {
+		return this->MemoryProgrammer::unmap_page(page_address);
+	}
 };
 
 BOOST_AUTO_TEST_CASE(test_map_unmap) {
-    MemoryProgrammerTester programmer;
+	MemoryProgrammerTester programmer;
 
-    void* page = osprey::lib::content_oblivious_page_allocate(1);
-    std::uintptr_t page_address = reinterpret_cast<std::uintptr_t>(page);
+	void* page = osprey::lib::content_oblivious_page_allocate(1);
+	std::uintptr_t page_address = reinterpret_cast<std::uintptr_t>(page);
 
-    BOOST_CHECK(!programmer.is_mapped(page_address));
+	BOOST_CHECK(!programmer.is_mapped(page_address));
 
-    *static_cast<std::uint32_t*>(page) = 0xa110ca7e;
-    BOOST_CHECK(programmer.is_mapped(page_address));
+	*static_cast<std::uint32_t*>(page) = 0xa110ca7e;
+	BOOST_CHECK(programmer.is_mapped(page_address));
 
-    programmer.unmap_page(page_address);
-    BOOST_CHECK(!programmer.is_mapped(page_address));
+	programmer.unmap_page(page_address);
+	BOOST_CHECK(!programmer.is_mapped(page_address));
 
-    std::uint32_t read_value = *static_cast<std::uint32_t*>(page);
-    BOOST_CHECK(programmer.is_mapped(page_address));
-    BOOST_CHECK_EQUAL(read_value, 0xa110ca7e);
+	std::uint32_t read_value = *static_cast<std::uint32_t*>(page);
+	BOOST_CHECK(programmer.is_mapped(page_address));
+	BOOST_CHECK_EQUAL(read_value, 0xa110ca7e);
 }

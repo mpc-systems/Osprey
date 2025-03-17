@@ -25,38 +25,38 @@
 #include "lib/page_allocator.hpp"
 
 int main(int argc, char** argv) {
-    void* a_ptr;
-    void* b_ptr;
-    std::uint8_t* a;
-    std::uint8_t* b;
-    std::uint8_t result;
+	void* a_ptr;
+	void* b_ptr;
+	std::uint8_t* a;
+	std::uint8_t* b;
+	std::uint8_t result;
 
-    std::cout << "Allocating content-oblivious Page A... ";
-    a_ptr = osprey::lib::content_oblivious_page_allocate(1);
-    std::cout << "done. Address: " << a_ptr << std::endl;
+	std::cout << "Allocating content-oblivious Page A... ";
+	a_ptr = osprey::lib::content_oblivious_page_allocate(1);
+	std::cout << "done. Address: " << a_ptr << std::endl;
 
-    std::cout << "Allocating content-oblivious Page B... ";
-    b_ptr = osprey::lib::content_oblivious_page_allocate(1);
-    std::cout << "done. Address: " << b_ptr << std::endl;
+	std::cout << "Allocating content-oblivious Page B... ";
+	b_ptr = osprey::lib::content_oblivious_page_allocate(1);
+	std::cout << "done. Address: " << b_ptr << std::endl;
 
-    a = reinterpret_cast<std::uint8_t*>(a_ptr);
-    b = reinterpret_cast<std::uint8_t*>(b_ptr);
+	a = reinterpret_cast<std::uint8_t*>(a_ptr);
+	b = reinterpret_cast<std::uint8_t*>(b_ptr);
 
-    std::cout << "Writing 'a' to Page A... ";
-    a[0] = 'a';
-    std::cout << "done." << std::endl;
+	std::cout << "Writing 'a' to Page A... ";
+	a[0] = 'a';
+	std::cout << "done." << std::endl;
 
-    std::cout << "Writing 'b' to Page B... ";
-    b[0] = 'b';
-    std::cout << "done." << std::endl;
+	std::cout << "Writing 'b' to Page B... ";
+	b[0] = 'b';
+	std::cout << "done." << std::endl;
 
-    std::cout << "Reading Page A... ";
-    result = a[0];
-    std::cout << "got '" << result << "'" << std::endl;
+	std::cout << "Reading Page A... ";
+	result = a[0];
+	std::cout << "got '" << result << "'" << std::endl;
 
-    std::cout << "Reading Page B... ";
-    result = b[0];
-    std::cout << "got '" << result << "'" << std::endl;
+	std::cout << "Reading Page B... ";
+	result = b[0];
+	std::cout << "got '" << result << "'" << std::endl;
 
-    return EXIT_SUCCESS;
+	return EXIT_SUCCESS;
 }

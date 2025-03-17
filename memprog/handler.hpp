@@ -31,66 +31,68 @@
 #include "util/interprocessqueue.hpp"
 
 namespace osprey::memprog {
-    class AccessHandler {
-    public:
-        virtual ~AccessHandler() {
-        }
-        virtual void handle_access(util::PageAddress page_address) = 0;
-        virtual void finish() = 0;
-        virtual bool paused() {
-            return false;
-        }
-    };
+	class AccessHandler {
+	public:
+		virtual ~AccessHandler() {
+		}
 
-    void read_accesses(int input_fd, AccessHandler& handler);
+		virtual void handle_access(util::PageAddress page_address) = 0;
+		virtual void finish() = 0;
 
-    class NoOpSinkHandler final : public AccessHandler {
-    public:
-        NoOpSinkHandler();
+		virtual bool paused() {
+			return false;
+		}
+	};
 
-        void handle_access(util::PageAddress page_access) override;
-        void finish() override;
-    };
+	void read_accesses(int input_fd, AccessHandler& handler);
 
-    class DebugAccessHandler final : public AccessHandler {
-    public:
-        DebugAccessHandler(const std::string& name, AccessHandler& next_handler);
+	class NoOpSinkHandler final : public AccessHandler {
+	public:
+		NoOpSinkHandler();
 
-        void handle_access(util::PageAddress page_address) override;
-        void finish() override;
+		void handle_access(util::PageAddress page_access) override;
+		void finish() override;
+	};
 
-    private:
-        std::string label;
-        AccessHandler& next;
-    };
+	class DebugAccessHandler final : public AccessHandler {
+	public:
+		DebugAccessHandler(const std::string& name, AccessHandler& next_handler);
 
-    class OutputAccessHandler final : public AccessHandler {
-    public:
-        OutputAccessHandler(int output_fd, AccessHandler& next_handler);
+		void handle_access(util::PageAddress page_address) override;
+		void finish() override;
 
-        void handle_access(util::PageAddress page_address) override;
-        void finish() override;
-        bool paused() override;
+	private:
+		std::string label;
+		AccessHandler& next;
+	};
 
-    private:
-        int fd;
-        AccessHandler& next;
+	class OutputAccessHandler final : public AccessHandler {
+	public:
+		OutputAccessHandler(int output_fd, AccessHandler& next_handler);
 
-        util::InterProcessQueue<util::PageAddress> page_address_ipqueue;
-        std::atomic<bool> writing;
-    };
+		void handle_access(util::PageAddress page_address) override;
+		void finish() override;
+		bool paused() override;
 
-    class OutputStreamAccessHandler final : public AccessHandler {
-    public:
-        OutputStreamAccessHandler(std::ostream& output_stream, AccessHandler& next_handler);
+	private:
+		int fd;
+		AccessHandler& next;
 
-        void handle_access(util::PageAddress page_address) override;
-        void finish() override;
+		util::InterProcessQueue<util::PageAddress> page_address_ipqueue;
+		std::atomic<bool> writing;
+	};
 
-    private:
-        std::ostream& output;
-        AccessHandler& next;
-    };
+	class OutputStreamAccessHandler final : public AccessHandler {
+	public:
+		OutputStreamAccessHandler(std::ostream& output_stream, AccessHandler& next_handler);
+
+		void handle_access(util::PageAddress page_address) override;
+		void finish() override;
+
+	private:
+		std::ostream& output;
+		AccessHandler& next;
+	};
 }
 
 #endif

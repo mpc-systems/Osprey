@@ -30,50 +30,50 @@
 #include "util/streamstats.hpp"
 
 namespace osprey::lib {
-    constexpr const std::uintptr_t content_oblivious_memory_region_base = UINT64_C(0x0000620000000000);
-    constexpr const std::size_t content_oblivious_memory_region_size = UINT64_C(1) << 40;
-    constexpr const std::uintptr_t ignored_memory_region_base =
-        content_oblivious_memory_region_base + content_oblivious_memory_region_size;
-    constexpr const std::size_t ignored_memory_region_size = UINT64_C(1) << 40;
+	constexpr const std::uintptr_t content_oblivious_memory_region_base = UINT64_C(0x0000620000000000);
+	constexpr const std::size_t content_oblivious_memory_region_size = UINT64_C(1) << 40;
+	constexpr const std::uintptr_t ignored_memory_region_base =
+		content_oblivious_memory_region_base + content_oblivious_memory_region_size;
+	constexpr const std::size_t ignored_memory_region_size = UINT64_C(1) << 40;
 
-    /**
-     * @brief Allocates pages contiguous in a region of the virtual address
-     * space dedicated for content-oblivious data.
-     *
-     * @param num_pages The number of pages to allocate.
-     * @return A pointer to the first allocated page, or nullptr on failure.
-     *
-     */
-    void* content_oblivious_page_allocate(std::size_t num_pages);
+	/**
+	 * @brief Allocates pages contiguous in a region of the virtual address
+	 * space dedicated for content-oblivious data.
+	 *
+	 * @param num_pages The number of pages to allocate.
+	 * @return A pointer to the first allocated page, or nullptr on failure.
+	 *
+	 */
+	void* content_oblivious_page_allocate(std::size_t num_pages);
 
-    /**
-     * @brief Drops the contents of pages allocated with
-     * `content_oblivious_page_allocate`, temporariliy freeing them and
-     * reinitializing them upon the next access.
-     *
-     * @param ptr The pointer of the first page whose contents to drop.
-     * @param num_pages The number of pages whose contents to drop.
-     *
-     */
-    void content_oblivious_page_drop(void* ptr, std::size_t num_pages);
+	/**
+	 * @brief Drops the contents of pages allocated with
+	 * `content_oblivious_page_allocate`, temporariliy freeing them and
+	 * reinitializing them upon the next access.
+	 *
+	 * @param ptr The pointer of the first page whose contents to drop.
+	 * @param num_pages The number of pages whose contents to drop.
+	 *
+	 */
+	void content_oblivious_page_drop(void* ptr, std::size_t num_pages);
 
-    /**
-     * @brief An RAII type that pauses userspace handling of page faults
-     * in content-oblivious memory while in scope.
-     *
-     */
-    class ContentObliviousFaultWatcherPause {
-    public:
-        ContentObliviousFaultWatcherPause();
-        ~ContentObliviousFaultWatcherPause();
+	/**
+	 * @brief An RAII type that pauses userspace handling of page faults
+	 * in content-oblivious memory while in scope.
+	 *
+	 */
+	class ContentObliviousFaultWatcherPause {
+	public:
+		ContentObliviousFaultWatcherPause();
+		~ContentObliviousFaultWatcherPause();
 
-    private:
-        void pause_watching();
-        void unpause_watching();
+	private:
+		void pause_watching();
+		void unpause_watching();
 
-        static util::DisjointLatencyStreamStats pause_stats;
-        static util::DisjointLatencyStreamStats unpause_stats;
-    };
+		static util::DisjointLatencyStreamStats pause_stats;
+		static util::DisjointLatencyStreamStats unpause_stats;
+	};
 }
 
 #endif

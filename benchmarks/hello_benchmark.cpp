@@ -21,10 +21,10 @@
 #include <benchmark/benchmark.h>
 
 static void BM_Hello(benchmark::State& state) {
-    volatile int x = 0;
-    for (auto _ : state) {
-        x = 0;
-    }
+	volatile int x = 0;
+	for (auto _ : state) {
+		x = 0;
+	}
 }
 
 BENCHMARK(BM_Hello);

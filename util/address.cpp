@@ -28,33 +28,33 @@
 #include <vector>
 
 namespace osprey::util {
-    AddressVectorizer::AddressVectorizer(std::size_t initial_capacity) {
-        this->vectorized.reserve(initial_capacity);
-    }
+	AddressVectorizer::AddressVectorizer(std::size_t initial_capacity) {
+		this->vectorized.reserve(initial_capacity);
+	}
 
-    bool AddressVectorizer::add_range(void* address, std::size_t length) {
-        if (this->vectorized.empty()) {
-            goto new_entry;
-        } else {
-            struct iovec& current = this->vectorized.back();
-            const std::uint8_t* base_ptr = reinterpret_cast<std::uint8_t*>(current.iov_base);
-            const std::uint8_t* address_ptr = reinterpret_cast<std::uint8_t*>(address);
-            if (address_ptr >= base_ptr && address_ptr <= base_ptr + current.iov_len) {
-                current.iov_len = std::max(current.iov_len, (address_ptr - base_ptr) + length);
-            } else if (address_ptr < base_ptr && address_ptr + length >= base_ptr) {
-                current.iov_base = address;
-                current.iov_len = std::max((base_ptr - address_ptr) + current.iov_len, length);
-            } else {
-                goto new_entry;
-            }
-        }
+	bool AddressVectorizer::add_range(void* address, std::size_t length) {
+		if (this->vectorized.empty()) {
+			goto new_entry;
+		} else {
+			struct iovec& current = this->vectorized.back();
+			const std::uint8_t* base_ptr = reinterpret_cast<std::uint8_t*>(current.iov_base);
+			const std::uint8_t* address_ptr = reinterpret_cast<std::uint8_t*>(address);
+			if (address_ptr >= base_ptr && address_ptr <= base_ptr + current.iov_len) {
+				current.iov_len = std::max(current.iov_len, (address_ptr - base_ptr) + length);
+			} else if (address_ptr < base_ptr && address_ptr + length >= base_ptr) {
+				current.iov_base = address;
+				current.iov_len = std::max((base_ptr - address_ptr) + current.iov_len, length);
+			} else {
+				goto new_entry;
+			}
+		}
 
-        return false;
+		return false;
 
-    new_entry:
-        struct iovec& new_entry = this->vectorized.emplace_back();
-        new_entry.iov_base = address;
-        new_entry.iov_len = length;
-        return true;
-    }
+	new_entry:
+		struct iovec& new_entry = this->vectorized.emplace_back();
+		new_entry.iov_base = address;
+		new_entry.iov_len = length;
+		return true;
+	}
 }

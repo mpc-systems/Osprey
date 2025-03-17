@@ -31,108 +31,108 @@
 #include <thread>
 
 namespace osprey::memprog {
-    void read_accesses(int input_fd, AccessHandler& handler) {
-        std::uint8_t buffer[sizeof(std::uintptr_t)];
-        for (;;) {
-            ssize_t bytes_read = 0;
-            do {
-                ssize_t rv = read(input_fd, &buffer[bytes_read], sizeof(buffer) - bytes_read);
-                if (rv == 0) {
-                    goto finished;
-                } else if (rv < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    throw std::system_error(errno, std::generic_category(), "read");
-                } else {
-                    bytes_read += rv;
-                }
-            } while (bytes_read < sizeof(buffer));
+	void read_accesses(int input_fd, AccessHandler& handler) {
+		std::uint8_t buffer[sizeof(std::uintptr_t)];
+		for (;;) {
+			ssize_t bytes_read = 0;
+			do {
+				ssize_t rv = read(input_fd, &buffer[bytes_read], sizeof(buffer) - bytes_read);
+				if (rv == 0) {
+					goto finished;
+				} else if (rv < 0) {
+					if (errno == EINTR) {
+						continue;
+					}
+					throw std::system_error(errno, std::generic_category(), "read");
+				} else {
+					bytes_read += rv;
+				}
+			} while (bytes_read < sizeof(buffer));
 
-            std::uintptr_t* page_access_ptr = reinterpret_cast<std::uintptr_t*>(&buffer[0]);
-            handler.handle_access(util::PageAddress(*page_access_ptr));
-        }
+			std::uintptr_t* page_access_ptr = reinterpret_cast<std::uintptr_t*>(&buffer[0]);
+			handler.handle_access(util::PageAddress(*page_access_ptr));
+		}
 
-    finished:
-        handler.finish();
-    }
+	finished:
+		handler.finish();
+	}
 
-    NoOpSinkHandler::NoOpSinkHandler() {
-    }
+	NoOpSinkHandler::NoOpSinkHandler() {
+	}
 
-    void NoOpSinkHandler::handle_access(util::PageAddress page_access) {
-        (void) page_access;
-    }
+	void NoOpSinkHandler::handle_access(util::PageAddress page_access) {
+		(void) page_access;
+	}
 
-    void NoOpSinkHandler::finish() {
-    }
+	void NoOpSinkHandler::finish() {
+	}
 
-    DebugAccessHandler::DebugAccessHandler(const std::string& name, AccessHandler& next_handler)
-        : label(name), next(next_handler) {
-    }
+	DebugAccessHandler::DebugAccessHandler(const std::string& name, AccessHandler& next_handler)
+		: label(name), next(next_handler) {
+	}
 
-    void DebugAccessHandler::handle_access(util::PageAddress page_access) {
-        boost::io::ios_flags_saver ifs(std::cout);
+	void DebugAccessHandler::handle_access(util::PageAddress page_access) {
+		boost::io::ios_flags_saver ifs(std::cout);
 
-        std::cout << this->label << ": 0x" << std::setfill('0') << std::setw(sizeof(std::uintptr_t) << 1) << std::hex
-                  << static_cast<std::uintptr_t>(page_access) << std::endl;
+		std::cout << this->label << ": 0x" << std::setfill('0') << std::setw(sizeof(std::uintptr_t) << 1) << std::hex
+				  << static_cast<std::uintptr_t>(page_access) << std::endl;
 
-        this->next.handle_access(page_access);
-    }
+		this->next.handle_access(page_access);
+	}
 
-    void DebugAccessHandler::finish() {
-        std::cout << this->label << ": Finished" << std::endl;
+	void DebugAccessHandler::finish() {
+		std::cout << this->label << ": Finished" << std::endl;
 
-        this->next.finish();
-    }
+		this->next.finish();
+	}
 
-    OutputAccessHandler::OutputAccessHandler(int output_fd, AccessHandler& next_handler)
-        : fd(output_fd), next(next_handler), page_address_ipqueue(fd), writing(false) {
-    }
+	OutputAccessHandler::OutputAccessHandler(int output_fd, AccessHandler& next_handler)
+		: fd(output_fd), next(next_handler), page_address_ipqueue(fd), writing(false) {
+	}
 
-    void OutputAccessHandler::handle_access(util::PageAddress page_access) {
-        this->page_address_ipqueue.push(page_access);
+	void OutputAccessHandler::handle_access(util::PageAddress page_access) {
+		this->page_address_ipqueue.push(page_access);
 
-        if (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
-            this->page_address_ipqueue.pause();
-        }
+		if (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
+			this->page_address_ipqueue.pause();
+		}
 
-        this->next.handle_access(page_access);
-    }
+		this->next.handle_access(page_access);
+	}
 
-    void OutputAccessHandler::finish() {
-        std::cerr << "Finished in OutputAccessHandler" << std::endl;
+	void OutputAccessHandler::finish() {
+		std::cerr << "Finished in OutputAccessHandler" << std::endl;
 
-        std::cerr << "Remain ipqueue size: " << this->page_address_ipqueue.size() << std::endl;
+		std::cerr << "Remain ipqueue size: " << this->page_address_ipqueue.size() << std::endl;
 
-        while (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
-            std::this_thread::yield();
-        }
-        this->page_address_ipqueue.push(util::PageAddress::make_exiting_page_address());
+		while (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
+			std::this_thread::yield();
+		}
+		this->page_address_ipqueue.push(util::PageAddress::make_exiting_page_address());
 
-        this->page_address_ipqueue.deconstruct();
+		this->page_address_ipqueue.deconstruct();
 
-        std::cerr << "Finished emptying buffer in OutputAccessHandler" << std::endl;
-        close(this->fd);
-        this->next.finish();
-    }
+		std::cerr << "Finished emptying buffer in OutputAccessHandler" << std::endl;
+		close(this->fd);
+		this->next.finish();
+	}
 
-    bool OutputAccessHandler::paused() {
-        return this->page_address_ipqueue.paused();
-    }
+	bool OutputAccessHandler::paused() {
+		return this->page_address_ipqueue.paused();
+	}
 
-    OutputStreamAccessHandler::OutputStreamAccessHandler(std::ostream& output_stream, AccessHandler& next_handler)
-        : output(output_stream), next(next_handler) {
-    }
+	OutputStreamAccessHandler::OutputStreamAccessHandler(std::ostream& output_stream, AccessHandler& next_handler)
+		: output(output_stream), next(next_handler) {
+	}
 
-    void OutputStreamAccessHandler::handle_access(util::PageAddress page_access) {
-        const char* page_access_bytes = reinterpret_cast<char*>(&page_access);
-        this->output.write(page_access_bytes, sizeof(page_access));
-        this->next.handle_access(page_access);
-    }
+	void OutputStreamAccessHandler::handle_access(util::PageAddress page_access) {
+		const char* page_access_bytes = reinterpret_cast<char*>(&page_access);
+		this->output.write(page_access_bytes, sizeof(page_access));
+		this->next.handle_access(page_access);
+	}
 
-    void OutputStreamAccessHandler::finish() {
-        this->output.flush();
-        this->next.finish();
-    }
+	void OutputStreamAccessHandler::finish() {
+		this->output.flush();
+		this->next.finish();
+	}
 }

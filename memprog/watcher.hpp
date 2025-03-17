@@ -27,42 +27,42 @@
 #include "util/streamstats.hpp"
 
 namespace osprey::memprog {
-    /**
-     * @brief Wraps a userfaultfd file descriptor.
-     *
-     */
-    class PageFaultWatcher {
-    public:
-        PageFaultWatcher(const std::string& label = "", bool print_stats = false);
-        virtual ~PageFaultWatcher();
+	/**
+	 * @brief Wraps a userfaultfd file descriptor.
+	 *
+	 */
+	class PageFaultWatcher {
+	public:
+		PageFaultWatcher(const std::string& label = "", bool print_stats = false);
+		virtual ~PageFaultWatcher();
 
-        void watch_virtual_address_range(void* address, std::size_t length);
+		void watch_virtual_address_range(void* address, std::size_t length);
 
-        void unwatch_virtual_address_range(void* address, std::size_t length);
+		void unwatch_virtual_address_range(void* address, std::size_t length);
 
-        bool handle_pending_faults(AccessHandler& next_handler, std::size_t batch_size = userfaultfd_batch_size);
+		bool handle_pending_faults(AccessHandler& next_handler, std::size_t batch_size = userfaultfd_batch_size);
 
-        inline int get_userfaultfd_fd() const {
-            return this->fault_fd;
-        }
+		inline int get_userfaultfd_fd() const {
+			return this->fault_fd;
+		}
 
-        void send_on_unix_socket(int unix_fd);
-        static PageFaultWatcher receive_from_unix_socket(int unix_fd, const std::string& label = "",
-                                                         bool print_stats = false);
+		void send_on_unix_socket(int unix_fd);
+		static PageFaultWatcher
+		receive_from_unix_socket(int unix_fd, const std::string& label = "", bool print_stats = false);
 
-    private:
-        PageFaultWatcher(int userfaultfd_fd, const std::string& label = "", bool print_stats = false);
+	private:
+		PageFaultWatcher(int userfaultfd_fd, const std::string& label = "", bool print_stats = false);
 
-        static constexpr const std::size_t userfaultfd_batch_size = 8;
+		static constexpr const std::size_t userfaultfd_batch_size = 8;
 
-        int fault_fd;
-        util::DisjointLatencyStreamStats page_fault_latencies;
-        util::DisjointLatencyStreamStats total_uffd_latencies;
-        util::DisjointLatencyStreamStats continue_uffd_latencies;
-        util::DisjointLatencyStreamStats zeropage_uffd_latencies;
-    };
+		int fault_fd;
+		util::DisjointLatencyStreamStats page_fault_latencies;
+		util::DisjointLatencyStreamStats total_uffd_latencies;
+		util::DisjointLatencyStreamStats continue_uffd_latencies;
+		util::DisjointLatencyStreamStats zeropage_uffd_latencies;
+	};
 
-    void handle_page_faults(PageFaultWatcher& watcher, int exit_fd, AccessHandler& next_handler);
+	void handle_page_faults(PageFaultWatcher& watcher, int exit_fd, AccessHandler& next_handler);
 }
 
 #endif

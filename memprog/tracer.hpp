@@ -32,46 +32,46 @@
 #include "util/address.hpp"
 
 namespace osprey::memprog {
-    class Tracer : public AccessHandler {
-        virtual void set_window_size(std::size_t window_size) = 0;
-    };
+	class Tracer : public AccessHandler {
+		virtual void set_window_size(std::size_t window_size) = 0;
+	};
 
-    class MicrosetTracer final : public AccessHandler {
-    public:
-        MicrosetTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
-        void handle_access(util::PageAddress page_address) override;
-        void finish() override;
-        bool paused() override;
+	class MicrosetTracer final : public AccessHandler {
+	public:
+		MicrosetTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
+		void handle_access(util::PageAddress page_address) override;
+		void finish() override;
+		bool paused() override;
 
-        void handle_remain_access(util::PageAddress page_address);
+		void handle_remain_access(util::PageAddress page_address);
 
-        void set_window_size(std::size_t window_size);
+		void set_window_size(std::size_t window_size);
 
-    private:
-        void drain_microset();
+	private:
+		void drain_microset();
 
-        std::set<util::PageAddress> current_microset;
-        int target_fd;
-        std::size_t max_microset_size;
-        AccessHandler& next;
-    };
+		std::set<util::PageAddress> current_microset;
+		int target_fd;
+		std::size_t max_microset_size;
+		AccessHandler& next;
+	};
 
-    class FIFOTracer final : public AccessHandler {
-    public:
-        FIFOTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
-        void handle_access(util::PageAddress page_address) override;
-        void finish() override;
+	class FIFOTracer final : public AccessHandler {
+	public:
+		FIFOTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
+		void handle_access(util::PageAddress page_address) override;
+		void finish() override;
 
-        void set_window_size(std::size_t window_size);
+		void set_window_size(std::size_t window_size);
 
-    private:
-        void remove_access_from_window(std::uintptr_t page_address);
+	private:
+		void remove_access_from_window(std::uintptr_t page_address);
 
-        std::queue<util::PageAddress> current_window;
-        int target_fd;
-        std::size_t max_window_size;
-        AccessHandler& next;
-    };
+		std::queue<util::PageAddress> current_window;
+		int target_fd;
+		std::size_t max_window_size;
+		AccessHandler& next;
+	};
 }
 
 #endif
