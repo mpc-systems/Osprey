@@ -193,6 +193,9 @@ namespace osprey::memprog {
 		}
 	}
 
+	void UFFDWatcher::add_page_fault(int tid, std::pair<std::uint64_t, util::PageAddress> page_address) {
+	}
+
 	void UFFDWatcher::handle_page_faults() {
 		struct pollfd poll_fds[1];
 
@@ -249,6 +252,9 @@ namespace osprey::memprog {
 	}
 
 	void RecordWatcher::unpause_watching() {
+	}
+
+	void RecordWatcher::add_page_fault(int tid, std::pair<std::uint64_t, util::PageAddress> page_address) {
 	}
 
 	void RecordWatcher::handle_page_faults() {
