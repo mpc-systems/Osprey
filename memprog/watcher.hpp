@@ -47,10 +47,6 @@ namespace osprey::memprog {
 			return this->fault_fd;
 		}
 
-		void send_on_unix_socket(int unix_fd);
-		static PageFaultWatcher
-		receive_from_unix_socket(int unix_fd, const std::string& label = "", bool print_stats = false);
-
 		void finish();
 		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory);
 

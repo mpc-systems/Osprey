@@ -66,23 +66,15 @@ namespace osprey::lib {
 
 	class PageAllocator {
 	public:
-		PageAllocator(std::uint32_t tid) : tid(tid), next_page_to_allocate(content_oblivious_memory_region_base), exit(false) {
+		PageAllocator(std::uint32_t tid)
+			: tid(tid), next_page_to_allocate(content_oblivious_memory_region_base), exit(false) {
 			check_page_size();
 
 			const Environment& env = Environment::get();
 			if (env.is_programmed_mode() || env.is_speculative_mode()) {
 				try {
 					if (env.is_programmed_mode()) {
-						if (env.get_programming_algorithm() == ProgrammingAlgorithm::Parent) {
-							this->watcher = std::make_unique<memprog::PageFaultWatcher>("Programmed ", false);
-							/*
-							 * Nothing wrong with sending it to the parent
-							 * here, but it was more convenient to just spawn
-							 * the thread and do it there.
-							 */
-						} else {
-							this->watcher = std::make_unique<memprog::PageFaultWatcher>("Programmed ", true);
-						}
+						this->watcher = std::make_unique<memprog::PageFaultWatcher>("Programmed ");
 					} else {
 						this->watcher = nullptr;
 					}
@@ -258,12 +250,6 @@ namespace osprey::lib {
 					});
 					break;
 				}
-				case ProgrammingAlgorithm::Parent:
-					if (close(memprog_fd) != 0) {
-						osprey_fail_perror("close(memprog_fd)");
-					}
-					this->watcher->send_on_unix_socket(parent_comm_fd);
-					break;
 				case ProgrammingAlgorithm::Buffered3PO: {
 					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int tid, int fd) {
 						const Environment& env = Environment::get();
@@ -407,7 +393,8 @@ namespace osprey::lib {
 				std::unique_ptr<memprog::MicrosetTracer>(dynamic_cast<memprog::MicrosetTracer*>(tracer.release()));
 
 			osprey::pftracer::PFTracerWrapper pftracer(
-				Environment::get().get_window_size(), content_oblivious_memory_region_base, content_oblivious_memory_region_size, this->tid
+				Environment::get().get_window_size(), content_oblivious_memory_region_base,
+				content_oblivious_memory_region_size, this->tid
 			);
 
 			auto handle_access_before = [this, &pftracer, &microset_tracer]<bool force>(

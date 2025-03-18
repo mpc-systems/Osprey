@@ -204,55 +204,6 @@ namespace osprey::memprog {
 		watcher.finish();
 	}
 
-	void PageFaultWatcher::send_on_unix_socket(int unix_fd) {
-		struct msghdr msg = {0};
-
-		std::uint8_t ancillary_buffer[CMSG_SPACE(sizeof(this->fault_fd))];
-		std::fill(&ancillary_buffer[0], &ancillary_buffer[sizeof(ancillary_buffer)], 0x00);
-
-		msg.msg_control = ancillary_buffer;
-		msg.msg_controllen = sizeof(ancillary_buffer);
-
-		struct cmsghdr* control_msg = CMSG_FIRSTHDR(&msg);
-		control_msg->cmsg_len = CMSG_LEN(sizeof(this->fault_fd));
-		control_msg->cmsg_level = SOL_SOCKET;
-		control_msg->cmsg_type = SCM_RIGHTS;
-		*reinterpret_cast<int*>(CMSG_DATA(control_msg)) = this->fault_fd;
-
-		if (sendmsg(unix_fd, &msg, 0) == -1) {
-			throw std::system_error(errno, std::generic_category(), "sendmsg");
-		}
-	}
-
-	PageFaultWatcher
-	PageFaultWatcher::receive_from_unix_socket(int unix_fd, const std::string& label, bool print_stats) {
-		struct msghdr msg = {0};
-
-		std::uint8_t ancillary_buffer[CMSG_SPACE(sizeof(int))];
-		std::fill(&ancillary_buffer[0], &ancillary_buffer[sizeof(ancillary_buffer)], 0x00);
-
-		msg.msg_control = ancillary_buffer;
-		msg.msg_controllen = sizeof(ancillary_buffer);
-
-		if (recvmsg(unix_fd, &msg, 0) == -1) {
-			throw std::system_error(errno, std::generic_category(), "recvmsg");
-		}
-
-		struct cmsghdr* control_msg = CMSG_FIRSTHDR(&msg);
-		if (control_msg == nullptr) {
-			throw std::runtime_error("expected file descriptor, but no control data found");
-		}
-		if (control_msg->cmsg_len != CMSG_LEN(sizeof(int))) {
-			throw std::runtime_error(
-				"expected file descriptor, but control data has unexpected_length " +
-				std::to_string(control_msg->cmsg_len)
-			);
-		}
-
-		int fault_fd = *reinterpret_cast<int*>(CMSG_DATA(control_msg));
-		return PageFaultWatcher(fault_fd, label, print_stats);
-	}
-
 	// TODO: Implement this function.
 	void PageFaultWatcher::finish() {
 	}
