@@ -66,7 +66,7 @@ namespace osprey::lib {
 
 	class PageAllocator {
 	public:
-		PageAllocator() : next_page_to_allocate(content_oblivious_memory_region_base) {
+		PageAllocator(std::uint32_t tid) : tid(tid), next_page_to_allocate(content_oblivious_memory_region_base) {
 			check_page_size();
 
 			const Environment& env = Environment::get();
@@ -170,6 +170,8 @@ namespace osprey::lib {
 			// return;
 		}
 
+		const std::uint32_t tid;
+
 		void* memory_region;
 		std::uintptr_t next_page_to_allocate;
 		std::unique_ptr<memprog::PageFaultWatcher> watcher;
@@ -177,7 +179,7 @@ namespace osprey::lib {
 
 	class RegularPageAllocator final : public PageAllocator {
 	public:
-		RegularPageAllocator() {
+		RegularPageAllocator(std::uint32_t tid) : PageAllocator(tid) {
 			this->bind_to_core(programmed_mode_core_id);
 			this->create_anonymous_mapping();
 
@@ -310,7 +312,7 @@ namespace osprey::lib {
 
 	class SpeculativePageAllocator final : public PageAllocator {
 	public:
-		SpeculativePageAllocator() : program_tid(gettid()) {
+		SpeculativePageAllocator(std::uint32_t tid) : PageAllocator(tid), program_tid(gettid()) {
 			this->bind_to_core(speculative_mode_core_id);
 			this->create_anonymous_mapping();
 			this->spawn_fault_handler_thread();
@@ -530,7 +532,7 @@ namespace osprey::lib {
 
 	class DefaultPageAllocator : public PageAllocator {
 	public:
-		DefaultPageAllocator() {
+		DefaultPageAllocator(std::uint32_t tid) : PageAllocator(tid) {
 		}
 
 		virtual ~DefaultPageAllocator() {
@@ -541,14 +543,14 @@ namespace osprey::lib {
 		}
 	};
 
-	static std::unique_ptr<PageAllocator> create_page_allocator() {
+	static std::unique_ptr<PageAllocator> create_page_allocator(std::uint32_t tid) {
 		const Environment& env = Environment::get();
 		if (env.is_speculative_mode()) {
-			return std::make_unique<SpeculativePageAllocator>();
+			return std::make_unique<SpeculativePageAllocator>(tid);
 		} else if (env.is_programmed_mode()) {
-			return std::make_unique<RegularPageAllocator>();
+			return std::make_unique<RegularPageAllocator>(tid);
 		} else {
-			return std::make_unique<DefaultPageAllocator>();
+			return std::make_unique<DefaultPageAllocator>(tid);
 		}
 	}
 
@@ -558,7 +560,7 @@ namespace osprey::lib {
 		std::uint32_t tid = gettid();
 		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
 		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator()});
+			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
 		}
 		return it->second->allocate_pages(num_pages);
 	}
@@ -567,7 +569,7 @@ namespace osprey::lib {
 		std::uint32_t tid = gettid();
 		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
 		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator()});
+			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
 		}
 		it->second->drop_pages(ptr, num_pages);
 	}
@@ -576,7 +578,7 @@ namespace osprey::lib {
 		std::uint32_t tid = gettid();
 		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
 		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator()});
+			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
 		}
 		iov->iov_base = reinterpret_cast<void*>(content_oblivious_memory_region_base);
 		iov->iov_len = it->second->get_total_bytes_allocated();
@@ -592,7 +594,7 @@ namespace osprey::lib {
 		std::uint32_t tid = gettid();
 		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
 		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator()});
+			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
 		}
 		it->second->record_access(page_address);
 	}
@@ -608,7 +610,7 @@ namespace osprey::lib {
 	void ContentObliviousFaultWatcherPause::pause_watching(std::uint32_t tid) {
 		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
 		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator()});
+			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
 		}
 
 		if (ioctl(it->second->get_fault_fd(), UFFDIO_PAUSE, nullptr) != 0) {
@@ -619,7 +621,7 @@ namespace osprey::lib {
 	void ContentObliviousFaultWatcherPause::unpause_watching(std::uint32_t tid) {
 		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
 		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator()});
+			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
 		}
 
 		if (ioctl(it->second->get_fault_fd(), UFFDIO_UNPAUSE, nullptr) != 0) {

@@ -131,6 +131,9 @@ namespace osprey::lib {
 
 	class DefaultAllocator : public BaseAllocator {
 	public:
+		DefaultAllocator(std::uint32_t tid) : BaseAllocator(tid) {
+		}
+
 		void* allocate_object(ObjectSize object_size) override {
 			return std::malloc(object_size);
 		}
@@ -148,11 +151,11 @@ namespace osprey::lib {
 		}
 	};
 
-	std::unique_ptr<BaseAllocator> create_allocator() {
+	std::unique_ptr<BaseAllocator> create_allocator(std::uint32_t tid) {
 		if (Environment::get().is_speculative_mode() || Environment::get().is_programmed_mode()) {
-			return std::make_unique<SlabAllocator>();
+			return std::make_unique<SlabAllocator>(tid);
 		} else {
-			return std::make_unique<DefaultAllocator>();
+			return std::make_unique<DefaultAllocator>(tid);
 		}
 	}
 
@@ -162,7 +165,7 @@ namespace osprey::lib {
 		std::uint32_t tid = gettid();
 		std::unordered_map<std::uint32_t, std::unique_ptr<BaseAllocator>>::iterator it = allocators.find(tid);
 		if (it == allocators.end()) {
-			it = allocators.insert(it, {tid, create_allocator()});
+			it = allocators.insert(it, {tid, create_allocator(tid)});
 		}
 		return it->second->allocate_object(size);
 	}
@@ -171,7 +174,7 @@ namespace osprey::lib {
 		std::uint32_t tid = gettid();
 		std::unordered_map<std::uint32_t, std::unique_ptr<BaseAllocator>>::iterator it = allocators.find(tid);
 		if (it == allocators.end()) {
-			it = allocators.insert(it, {tid, create_allocator()});
+			it = allocators.insert(it, {tid, create_allocator(tid)});
 		}
 		it->second->free_object(ptr);
 	}
@@ -199,7 +202,7 @@ namespace osprey::lib {
 			std::uint32_t tid = gettid();
 			std::unordered_map<std::uint32_t, std::unique_ptr<BaseAllocator>>::iterator it = allocators.find(tid);
 			if (it == allocators.end()) {
-				it = allocators.insert(it, {tid, create_allocator()});
+				it = allocators.insert(it, {tid, create_allocator(tid)});
 			}
 			std::size_t old_size = it->second->get_object_size(ptr);
 			if (size == old_size) {
@@ -227,7 +230,7 @@ namespace osprey::lib {
 		std::uint32_t tid = gettid();
 		std::unordered_map<std::uint32_t, std::unique_ptr<BaseAllocator>>::iterator it = allocators.find(tid);
 		if (it == allocators.end()) {
-			it = allocators.insert(it, {tid, create_allocator()});
+			it = allocators.insert(it, {tid, create_allocator(tid)});
 		}
 		it->second->get_allocator_statistics(stats);
 	}

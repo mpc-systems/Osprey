@@ -79,15 +79,24 @@ namespace osprey::lib {
 
 	class BaseAllocator {
 	public:
+		BaseAllocator(std::uint32_t tid) : tid(tid) {
+		}
+
 		virtual void* allocate_object(ObjectSize object_size) = 0;
 		virtual void free_object(void* ptr) = 0;
 		virtual ObjectSize get_object_size(void* ptr) = 0;
 		virtual void get_allocator_statistics(AllocatorStats& stats) = 0;
 		virtual ~BaseAllocator() = default;
+
+	protected:
+		const std::uint32_t tid;
 	};
 
 	class SlabAllocator : public BaseAllocator {
 	public:
+		SlabAllocator(std::uint32_t tid) : BaseAllocator(tid), actual_bytes_needed(0), num_slab_pages_allocated(0) {
+		}
+
 		void* allocate_object(ObjectSize object_size) override;
 		void free_object(void* ptr) override;
 		ObjectSize get_object_size(void* ptr) override;
