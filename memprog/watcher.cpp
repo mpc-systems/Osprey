@@ -173,14 +173,10 @@ namespace osprey::memprog {
 		}
 	}
 
-	void handle_page_faults(
-		PageFaultWatcher& watcher, int exit_fd, std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory
-	) {
-		watcher.set_handler_factory(handler_factory);
-
+	void PageFaultWatcher::handle_page_faults(int exit_fd) {
 		struct pollfd poll_fds[2];
 
-		poll_fds[0].fd = watcher.get_userfaultfd_fd();
+		poll_fds[0].fd = this->fault_fd;
 		poll_fds[0].events = POLLIN;
 
 		poll_fds[1].fd = exit_fd;
@@ -199,7 +195,7 @@ namespace osprey::memprog {
 					return;
 				}
 
-				if (watcher.handle_pending_faults()) {
+				if (this->handle_pending_faults()) {
 					goto exit;
 				}
 			}
@@ -211,7 +207,7 @@ namespace osprey::memprog {
 		}
 
 	exit:
-		watcher.finish();
+		this->finish();
 	}
 
 	// TODO: Implement this function.

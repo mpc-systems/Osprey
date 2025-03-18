@@ -47,9 +47,7 @@ namespace osprey::memprog {
 
 		void unpause_watching();
 
-		inline int get_userfaultfd_fd() const {
-			return this->fault_fd;
-		}
+		void handle_page_faults(int exit_fd);
 
 		void finish();
 		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory);
@@ -68,10 +66,6 @@ namespace osprey::memprog {
 		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>> programmers;
 		std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory;
 	};
-
-	void handle_page_faults(
-		PageFaultWatcher& watcher, int exit_fd, std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory
-	);
 }
 
 #endif

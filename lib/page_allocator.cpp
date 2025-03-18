@@ -118,8 +118,7 @@ namespace osprey::lib {
 
 	class RegularPageAllocator final : public PageAllocator {
 	public:
-		RegularPageAllocator(std::uint32_t tid)
-			: PageAllocator(tid), watcher(std::make_unique<memprog::PageFaultWatcher>("Programmer ")) {
+		RegularPageAllocator(std::uint32_t tid) : PageAllocator(tid) {
 			this->bind_to_core(programmed_mode_core_id);
 			this->create_anonymous_mapping();
 
@@ -142,7 +141,7 @@ namespace osprey::lib {
 			this->next_page_to_allocate += num_pages * page_size;
 
 			try {
-				this->watcher->watch_virtual_address_range(rv, num_pages * page_size);
+				RegularPageAllocator::watcher->watch_virtual_address_range(rv, num_pages * page_size);
 			} catch (std::system_error& se) {
 				osprey_fail(se.what());
 			}
@@ -182,7 +181,7 @@ namespace osprey::lib {
 					if (close(memprog_fd) != 0) {
 						osprey_fail_perror("close(memprog_fd)");
 					}
-					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int, int) {
+					RegularPageAllocator::watcher->set_handler_factory([](int, int) {
 						return std::make_unique<memprog::NoOpSinkHandler>();
 					});
 					break;
@@ -191,23 +190,23 @@ namespace osprey::lib {
 					if (close(memprog_fd) != 0) {
 						osprey_fail_perror("close(memprog_fd)");
 					}
-					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int, int) {
+					RegularPageAllocator::watcher->set_handler_factory([](int, int) {
 						memprog::NoOpSinkHandler no_op_handler;
 						return std::make_unique<memprog::DebugAccessHandler>("Page Fault", no_op_handler);
 					});
 					break;
 				}
 				case ProgrammingAlgorithm::Buffered3PO: {
-					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [this](int tid, int fd) {
+					RegularPageAllocator::watcher->set_handler_factory([](int tid, int fd) {
 						const Environment& env = Environment::get();
 						return std::make_unique<memprog::Buffered3POProgrammer>(
 							-1, tid, fd, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
 							env.get_batch_size(),
-							[this]() {
-								this->watcher->pause_watching();
+							[]() {
+								RegularPageAllocator::watcher->pause_watching();
 							},
-							[this]() {
-								this->watcher->unpause_watching();
+							[]() {
+								RegularPageAllocator::watcher->unpause_watching();
 							}
 						);
 					});
@@ -218,6 +217,7 @@ namespace osprey::lib {
 					osprey_fail("unrecognized tracing algorithm");
 					break;
 				}
+				RegularPageAllocator::watcher->handle_page_faults(this->fault_handler_exit_fd);
 			} catch (std::system_error& se) {
 				osprey_fail(se.what());
 			}
@@ -242,9 +242,11 @@ namespace osprey::lib {
 			close(this->fault_handler_exit_fd);
 		}
 
-		std::unique_ptr<memprog::PageFaultWatcher> watcher;
 		std::thread fault_handler;
 		int fault_handler_exit_fd;
+
+		inline static std::unique_ptr<memprog::PageFaultWatcher> watcher =
+			std::make_unique<memprog::PageFaultWatcher>("Programmer ");
 	};
 
 	class SpeculativePageAllocator final : public PageAllocator {
