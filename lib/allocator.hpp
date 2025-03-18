@@ -162,8 +162,6 @@ namespace osprey::lib {
 	 */
 	void get_allocator_stats(osprey::lib::AllocatorStats& stats);
 
-	void content_oblivious_address_range(struct iovec* iov);
-
 	template <std::size_t unit>
 	class MemoryAllocator {
 	public:

@@ -479,16 +479,6 @@ namespace osprey::lib {
 		it->second->drop_pages(ptr, num_pages);
 	}
 
-	void content_oblivious_address_range(struct iovec* iov) {
-		std::uint32_t tid = gettid();
-		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
-		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
-		}
-		iov->iov_base = reinterpret_cast<void*>(content_oblivious_memory_region_base);
-		iov->iov_len = it->second->get_total_bytes_allocated();
-	}
-
 	void content_oblivious_record_access(std::pair<std::uint64_t, util::PageAddress> page_address) {
 		if (static_cast<uintptr_t>(page_address.second) < lib::content_oblivious_memory_region_base ||
 			static_cast<uintptr_t>(page_address.second) >
