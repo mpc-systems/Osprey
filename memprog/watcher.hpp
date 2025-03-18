@@ -48,6 +48,7 @@ namespace osprey::memprog {
 		bool exited() const;
 
 		util::SPSCQueueFixed<std::pair<std::uint64_t, util::PageAddress>> recorded_accesses;
+		std::deque<std::pair<std::uint64_t, util::PageAddress>> faulted_accesses;
 
 	protected:
 		virtual bool handle_pending_faults(std::size_t batch_size) = 0;
@@ -105,6 +106,8 @@ namespace osprey::memprog {
 	private:
 		virtual bool handle_pending_faults(std::size_t batch_size) override;
 	};
+
+	void access_range(std::uint32_t tid, std::uint64_t timestamp, void* address, std::size_t length);
 }
 
 #endif
