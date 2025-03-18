@@ -52,7 +52,7 @@ namespace osprey::memprog {
 
 	class MemoryProgrammer : public AccessHandler {
 	public:
-		MemoryProgrammer(pid_t target_pid, bool print_stats = false);
+		MemoryProgrammer(pid_t target_pid);
 		virtual ~MemoryProgrammer();
 
 	protected:
@@ -91,7 +91,8 @@ namespace osprey::memprog {
 	public:
 		Buffered3POProgrammer(
 			pid_t target_pid, std::uint32_t tid, int trace_fd, std::size_t mem_limit_low, std::size_t mem_limit_high,
-			std::size_t mem_limit_max, std::size_t prefetch_batch_size, bool print_stats = false
+			std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::function<void()> pause_watching,
+			std::function<void()> unpause_watching
 		);
 		virtual ~Buffered3POProgrammer();
 
@@ -99,12 +100,15 @@ namespace osprey::memprog {
 		void finish() override;
 
 	private:
+		const std::uint32_t tid;
+
 		const std::size_t mem_limit_low;
 		const std::size_t mem_limit_high;
 		const std::size_t mem_limit_max;
 		const std::size_t batch_size;
 
-		const std::uint32_t tid;
+		const std::function<void()> pause_watching;
+		const std::function<void()> unpause_watching;
 
 		util::PageAddress key_page_address;
 

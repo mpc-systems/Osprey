@@ -34,7 +34,7 @@ namespace osprey::memprog {
 	 */
 	class PageFaultWatcher {
 	public:
-		PageFaultWatcher(const std::string& label = "", bool print_stats = false);
+		PageFaultWatcher(const std::string& label = "");
 		virtual ~PageFaultWatcher();
 
 		void watch_virtual_address_range(void* address, std::size_t length);
@@ -42,6 +42,10 @@ namespace osprey::memprog {
 		void unwatch_virtual_address_range(void* address, std::size_t length);
 
 		bool handle_pending_faults(std::size_t batch_size = userfaultfd_batch_size);
+
+		void pause_watching();
+
+		void unpause_watching();
 
 		inline int get_userfaultfd_fd() const {
 			return this->fault_fd;
@@ -51,7 +55,7 @@ namespace osprey::memprog {
 		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory);
 
 	private:
-		PageFaultWatcher(int userfaultfd_fd, const std::string& label = "", bool print_stats = false);
+		PageFaultWatcher(int userfaultfd_fd, const std::string& label = "");
 
 		static constexpr const std::size_t userfaultfd_batch_size = 8;
 

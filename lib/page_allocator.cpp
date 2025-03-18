@@ -68,20 +68,6 @@ namespace osprey::lib {
 	public:
 		PageAllocator(std::uint32_t tid)
 			: tid(tid), next_page_to_allocate(content_oblivious_memory_region_base), exit(false) {
-			check_page_size();
-
-			const Environment& env = Environment::get();
-			if (env.is_programmed_mode() || env.is_speculative_mode()) {
-				try {
-					if (env.is_programmed_mode()) {
-						this->watcher = std::make_unique<memprog::PageFaultWatcher>("Programmed ");
-					} else {
-						this->watcher = nullptr;
-					}
-				} catch (std::system_error& se) {
-					osprey_fail(se.what());
-				}
-			}
 		}
 
 		virtual ~PageAllocator() {
@@ -95,43 +81,8 @@ namespace osprey::lib {
 			}
 		}
 
-		int get_fault_fd() {
-			if (this->watcher == nullptr) {
-				return -1;
-			}
-			return this->watcher->get_userfaultfd_fd();
-		}
-
 		std::uintptr_t get_total_bytes_allocated() const {
 			return this->next_page_to_allocate - content_oblivious_memory_region_base;
-		}
-
-		void pause_watching_faults() {
-			this->pause_watching_faults(content_oblivious_memory_region_base, this->get_total_bytes_allocated());
-		}
-
-		void pause_watching_faults(std::uintptr_t address, std::size_t length) {
-			try {
-				if (this->watcher != nullptr) {
-					this->watcher->unwatch_virtual_address_range(reinterpret_cast<void*>(address), length);
-				}
-			} catch (std::system_error& se) {
-				osprey_fail(se.what());
-			}
-		}
-
-		void resume_watching_faults() {
-			this->resume_watching_faults(content_oblivious_memory_region_base, this->get_total_bytes_allocated());
-		}
-
-		void resume_watching_faults(std::uintptr_t address, std::size_t length) {
-			try {
-				if (this->watcher != nullptr) {
-					this->watcher->watch_virtual_address_range(reinterpret_cast<void*>(address), length);
-				}
-			} catch (std::system_error& se) {
-				osprey_fail(se.what());
-			}
 		}
 
 		virtual void record_access(std::pair<std::uint64_t, util::PageAddress> page_address) {
@@ -162,13 +113,13 @@ namespace osprey::lib {
 
 		void* memory_region;
 		std::uintptr_t next_page_to_allocate;
-		std::unique_ptr<memprog::PageFaultWatcher> watcher;
 		std::atomic<bool> exit;
 	};
 
 	class RegularPageAllocator final : public PageAllocator {
 	public:
-		RegularPageAllocator(std::uint32_t tid) : PageAllocator(tid) {
+		RegularPageAllocator(std::uint32_t tid)
+			: PageAllocator(tid), watcher(std::make_unique<memprog::PageFaultWatcher>("Programmer ")) {
 			this->bind_to_core(programmed_mode_core_id);
 			this->create_anonymous_mapping();
 
@@ -190,12 +141,10 @@ namespace osprey::lib {
 
 			this->next_page_to_allocate += num_pages * page_size;
 
-			if (this->watcher != nullptr) {
-				try {
-					this->watcher->watch_virtual_address_range(rv, num_pages * page_size);
-				} catch (std::system_error& se) {
-					osprey_fail(se.what());
-				}
+			try {
+				this->watcher->watch_virtual_address_range(rv, num_pages * page_size);
+			} catch (std::system_error& se) {
+				osprey_fail(se.what());
 			}
 
 			return rv;
@@ -224,8 +173,6 @@ namespace osprey::lib {
 		void fault_handler_thread() {
 			const Environment& env = Environment::get();
 
-			assert(this->watcher != nullptr);
-
 			try {
 				std::unique_ptr<memprog::AccessHandler> tracer;
 				switch (env.get_programming_algorithm()) {
@@ -251,11 +198,17 @@ namespace osprey::lib {
 					break;
 				}
 				case ProgrammingAlgorithm::Buffered3PO: {
-					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [](int tid, int fd) {
+					memprog::handle_page_faults(*this->watcher, this->fault_handler_exit_fd, [this](int tid, int fd) {
 						const Environment& env = Environment::get();
 						return std::make_unique<memprog::Buffered3POProgrammer>(
 							-1, tid, fd, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
-							env.get_batch_size(), true
+							env.get_batch_size(),
+							[this]() {
+								this->watcher->pause_watching();
+							},
+							[this]() {
+								this->watcher->unpause_watching();
+							}
 						);
 					});
 					break;
@@ -289,6 +242,7 @@ namespace osprey::lib {
 			close(this->fault_handler_exit_fd);
 		}
 
+		std::unique_ptr<memprog::PageFaultWatcher> watcher;
 		std::thread fault_handler;
 		int fault_handler_exit_fd;
 	};
@@ -549,35 +503,5 @@ namespace osprey::lib {
 			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
 		}
 		it->second->record_access(page_address);
-	}
-
-	ContentObliviousFaultWatcherPause::ContentObliviousFaultWatcherPause(std::uint32_t tid) : tid(tid) {
-		this->pause_watching(tid);
-	}
-
-	ContentObliviousFaultWatcherPause::~ContentObliviousFaultWatcherPause() {
-		this->unpause_watching(this->tid);
-	}
-
-	void ContentObliviousFaultWatcherPause::pause_watching(std::uint32_t tid) {
-		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
-		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
-		}
-
-		if (ioctl(it->second->get_fault_fd(), UFFDIO_PAUSE, nullptr) != 0) {
-			throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_PAUSE)");
-		}
-	}
-
-	void ContentObliviousFaultWatcherPause::unpause_watching(std::uint32_t tid) {
-		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
-		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
-		}
-
-		if (ioctl(it->second->get_fault_fd(), UFFDIO_UNPAUSE, nullptr) != 0) {
-			throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_UNPAUSE)");
-		}
 	}
 }

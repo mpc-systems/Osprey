@@ -38,11 +38,9 @@
 #include "memprog/programmer.hpp"
 
 namespace osprey::memprog {
-	PageFaultWatcher::PageFaultWatcher(const std::string& label, bool print_stats)
-		: page_fault_latencies(label + "Page Fault", print_stats),
-		  continue_uffd_latencies(label + "Continue-UFFD", print_stats),
-		  zeropage_uffd_latencies(label + "ZeroPage-UFFD", print_stats),
-		  total_uffd_latencies(label + "Total UFFD", print_stats) {
+	PageFaultWatcher::PageFaultWatcher(const std::string& label)
+		: page_fault_latencies(label + "Page Fault", true), continue_uffd_latencies(label + "Continue-UFFD", true),
+		  zeropage_uffd_latencies(label + "ZeroPage-UFFD", true), total_uffd_latencies(label + "Total UFFD", true) {
 		this->fault_fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK);
 		if (this->fault_fd == -1) {
 			throw std::system_error(errno, std::generic_category(), "syscall(SYS_userfaultfd)");
@@ -57,9 +55,9 @@ namespace osprey::memprog {
 		}
 	}
 
-	PageFaultWatcher::PageFaultWatcher(int userfaultfd_fd, const std::string& label, bool print_stats)
-		: fault_fd(userfaultfd_fd), page_fault_latencies(label + "Page Fault", print_stats),
-		  total_uffd_latencies(label + "Total UFFD", print_stats) {
+	PageFaultWatcher::PageFaultWatcher(int userfaultfd_fd, const std::string& label)
+		: fault_fd(userfaultfd_fd), page_fault_latencies(label + "Page Fault", true),
+		  total_uffd_latencies(label + "Total UFFD", true) {
 	}
 
 	PageFaultWatcher::~PageFaultWatcher() {
@@ -161,6 +159,18 @@ namespace osprey::memprog {
 		this->total_uffd_latencies.finish_event();
 
 		return false;
+	}
+
+	void PageFaultWatcher::pause_watching() {
+		if (ioctl(this->fault_fd, UFFDIO_PAUSE, nullptr) != 0) {
+			throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_PAUSE)");
+		}
+	}
+
+	void PageFaultWatcher::unpause_watching() {
+		if (ioctl(this->fault_fd, UFFDIO_UNPAUSE, nullptr) != 0) {
+			throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_UNPAUSE)");
+		}
 	}
 
 	void handle_page_faults(

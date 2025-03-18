@@ -56,26 +56,6 @@ namespace osprey::lib {
 	 *
 	 */
 	void content_oblivious_page_drop(void* ptr, std::size_t num_pages);
-
-	/**
-	 * @brief An RAII type that pauses userspace handling of page faults
-	 * in content-oblivious memory while in scope.
-	 *
-	 */
-	class ContentObliviousFaultWatcherPause {
-	public:
-		ContentObliviousFaultWatcherPause(std::uint32_t tid);
-		~ContentObliviousFaultWatcherPause();
-
-	private:
-		void pause_watching(std::uint32_t tid);
-		void unpause_watching(std::uint32_t tid);
-
-		const std::uint32_t tid;
-
-		static util::DisjointLatencyStreamStats pause_stats;
-		static util::DisjointLatencyStreamStats unpause_stats;
-	};
 }
 
 #endif

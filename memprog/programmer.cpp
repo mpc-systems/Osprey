@@ -53,13 +53,12 @@ static constexpr const bool debug = false;
 namespace osprey::memprog {
 	std::vector<std::pair<struct iovec, std::size_t>> get_oblivious_rss_sections_kb(bool force_update);
 
-	MemoryProgrammer::MemoryProgrammer(pid_t target_pid, bool print_stats)
-		: is_mapped_latencies("is_mapped", print_stats), clean_latencies("clean", print_stats),
-		  reclaim_latencies("reclaim", print_stats), prefetch_latencies("prefetch", print_stats),
-		  prefault_latencies("prefault", print_stats), madv_willneed_latencies("madv_willneed", print_stats),
-		  madv_populate_latencies("madv_populate", print_stats), madv_pageout_latencies("madv_pageout", print_stats),
-		  madv_reclaim_latencies("madv_reclaim", print_stats),
-		  update_page_set_latencies("update_page_set", print_stats), pause_latencies("UFFD Pause", true),
+	MemoryProgrammer::MemoryProgrammer(pid_t target_pid)
+		: is_mapped_latencies("is_mapped", true), clean_latencies("clean", true), reclaim_latencies("reclaim", true),
+		  prefetch_latencies("prefetch", true), prefault_latencies("prefault", true),
+		  madv_willneed_latencies("madv_willneed", true), madv_populate_latencies("madv_populate", true),
+		  madv_pageout_latencies("madv_pageout", true), madv_reclaim_latencies("madv_reclaim", true),
+		  update_page_set_latencies("update_page_set", true), pause_latencies("UFFD Pause", true),
 		  unpause_latencies("UFFD Unpause", true) {
 		if (target_pid <= 0) {
 			this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
@@ -381,12 +380,13 @@ namespace osprey::memprog {
 
 	Buffered3POProgrammer::Buffered3POProgrammer(
 		pid_t target_pid, std::uint32_t tid, int trace_fd, std::size_t mem_limit_low, std::size_t mem_limit_high,
-		std::size_t mem_limit_max, std::size_t prefetch_batch_size, bool print_stats
+		std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::function<void()> pause_watching,
+		std::function<void()> unpause_watching
 	)
-		: MemoryProgrammer(target_pid, print_stats), mem_limit_low(mem_limit_low), mem_limit_high(mem_limit_high),
-		  mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size), tid(tid),
-		  key_page_address(util::PageAddress::make_initial_page_address()), programming_complete(false),
-		  swapout_read_page_buffer(), swapout_write_page_buffer(),
+		: MemoryProgrammer(target_pid), tid(tid), mem_limit_low(mem_limit_low), mem_limit_high(mem_limit_high),
+		  mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size), pause_watching(pause_watching),
+		  unpause_watching(unpause_watching), key_page_address(util::PageAddress::make_initial_page_address()),
+		  programming_complete(false), swapout_read_page_buffer(), swapout_write_page_buffer(),
 		  swapin_page_sets(3, {util::PageAddress::make_initial_page_address(), {}}),
 		  swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
 		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0),
@@ -647,7 +647,7 @@ namespace osprey::memprog {
 		merge_pages_rw(page_set, iovecs);
 		{
 			this->pause_latencies.start_event();
-			lib::ContentObliviousFaultWatcherPause* pause = new lib::ContentObliviousFaultWatcherPause(this->tid);
+			this->pause_watching();
 			this->pause_latencies.finish_event();
 			for (std::pair<bool, struct iovec>& iov : iovecs) {
 				this->prefault_pages(
@@ -655,7 +655,7 @@ namespace osprey::memprog {
 				);
 			}
 			this->unpause_latencies.start_event();
-			delete pause;
+			this->unpause_watching();
 			this->unpause_latencies.finish_event();
 		}
 	}
