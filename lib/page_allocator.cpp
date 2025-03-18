@@ -141,7 +141,7 @@ namespace osprey::lib {
 			this->next_page_to_allocate += num_pages * page_size;
 
 			try {
-				RegularPageAllocator::watcher->watch_virtual_address_range(rv, num_pages * page_size);
+				RegularPageAllocator::watcher->watch_range(rv, num_pages * page_size);
 			} catch (std::system_error& se) {
 				osprey_fail(se.what());
 			}
@@ -245,8 +245,8 @@ namespace osprey::lib {
 		std::thread fault_handler;
 		int fault_handler_exit_fd;
 
-		inline static std::unique_ptr<memprog::PageFaultWatcher> watcher =
-			std::make_unique<memprog::PageFaultWatcher>("Programmer ");
+		inline static std::unique_ptr<memprog::UFFDWatcher> watcher =
+			std::make_unique<memprog::UFFDWatcher>("Programmer ");
 	};
 
 	class SpeculativePageAllocator final : public PageAllocator {

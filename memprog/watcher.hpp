@@ -28,43 +28,60 @@
 #include "util/streamstats.hpp"
 
 namespace osprey::memprog {
+	class PageFaultWatcher {
+	public:
+		PageFaultWatcher();
+
+		virtual ~PageFaultWatcher() = default;
+
+		virtual void watch_range(void* address, std::size_t length) = 0;
+		virtual void unwatch_range(void* address, std::size_t length) = 0;
+		virtual void pause_watching() = 0;
+		virtual void unpause_watching() = 0;
+		virtual void handle_page_faults(int exit_fd) = 0;
+		virtual void finish() = 0;
+
+		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory);
+		void exit();
+		bool exited() const;
+
+	protected:
+		virtual bool handle_pending_faults(std::size_t batch_size) = 0;
+
+		std::unique_ptr<AccessHandler>& get_handler(int tid);
+
+	private:
+		std::unique_ptr<AccessHandler> create_handler(int tid);
+
+		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>> handlers_;
+		std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory_;
+		std::atomic<bool> exit_;
+	};
+
 	/**
 	 * @brief Wraps a userfaultfd file descriptor.
 	 *
 	 */
-	class PageFaultWatcher {
+	class UFFDWatcher : public PageFaultWatcher {
 	public:
-		PageFaultWatcher(const std::string& label = "");
-		virtual ~PageFaultWatcher();
+		UFFDWatcher(const std::string& label = "");
+		virtual ~UFFDWatcher();
 
-		void watch_virtual_address_range(void* address, std::size_t length);
-
-		void unwatch_virtual_address_range(void* address, std::size_t length);
-
-		bool handle_pending_faults(std::size_t batch_size = userfaultfd_batch_size);
-
-		void pause_watching();
-
-		void unpause_watching();
-
-		void handle_page_faults(int exit_fd);
-
-		void finish();
-		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory);
+		virtual void watch_range(void* address, std::size_t length) override;
+		virtual void unwatch_range(void* address, std::size_t length) override;
+		virtual void pause_watching() override;
+		virtual void unpause_watching() override;
+		virtual void handle_page_faults(int exit_fd) override;
+		virtual void finish() override;
 
 	private:
-		PageFaultWatcher(int userfaultfd_fd, const std::string& label = "");
-
-		static constexpr const std::size_t userfaultfd_batch_size = 8;
+		virtual bool handle_pending_faults(std::size_t batch_size) override;
 
 		int fault_fd;
 		util::DisjointLatencyStreamStats page_fault_latencies;
 		util::DisjointLatencyStreamStats total_uffd_latencies;
 		util::DisjointLatencyStreamStats continue_uffd_latencies;
 		util::DisjointLatencyStreamStats zeropage_uffd_latencies;
-
-		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>> programmers;
-		std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory;
 	};
 }
 

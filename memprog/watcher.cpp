@@ -38,8 +38,38 @@
 #include "memprog/programmer.hpp"
 
 namespace osprey::memprog {
-	PageFaultWatcher::PageFaultWatcher(const std::string& label)
-		: page_fault_latencies(label + "Page Fault", true), continue_uffd_latencies(label + "Continue-UFFD", true),
+	PageFaultWatcher::PageFaultWatcher() : exit_(false) {
+	}
+
+	void PageFaultWatcher::set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory
+	) {
+		this->handler_factory_ = handler_factory;
+	}
+
+	void PageFaultWatcher::exit() {
+		this->exit_.store(true);
+	}
+
+	bool PageFaultWatcher::exited() const {
+		return this->exit_.load();
+	}
+
+	std::unique_ptr<AccessHandler>& PageFaultWatcher::get_handler(int tid) {
+		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>>::iterator handler_it =
+			this->handlers_.find(tid);
+		if (handler_it == this->handlers_.end()) {
+			handler_it = this->handlers_.insert(handler_it, {tid, this->create_handler(tid)});
+		}
+		return handler_it->second;
+	}
+
+	std::unique_ptr<AccessHandler> PageFaultWatcher::create_handler(int tid) {
+		return this->handler_factory_(tid, lib::memprog_fd);
+	}
+
+	UFFDWatcher::UFFDWatcher(const std::string& label)
+		: PageFaultWatcher(), page_fault_latencies(label + "Page Fault", true),
+		  continue_uffd_latencies(label + "Continue-UFFD", true),
 		  zeropage_uffd_latencies(label + "ZeroPage-UFFD", true), total_uffd_latencies(label + "Total UFFD", true) {
 		this->fault_fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK);
 		if (this->fault_fd == -1) {
@@ -55,16 +85,11 @@ namespace osprey::memprog {
 		}
 	}
 
-	PageFaultWatcher::PageFaultWatcher(int userfaultfd_fd, const std::string& label)
-		: fault_fd(userfaultfd_fd), page_fault_latencies(label + "Page Fault", true),
-		  total_uffd_latencies(label + "Total UFFD", true) {
-	}
-
-	PageFaultWatcher::~PageFaultWatcher() {
+	UFFDWatcher::~UFFDWatcher() {
 		close(this->fault_fd);
 	}
 
-	void PageFaultWatcher::watch_virtual_address_range(void* address, std::size_t length) {
+	void UFFDWatcher::watch_range(void* address, std::size_t length) {
 		struct uffdio_register register_info;
 		register_info.range.start = reinterpret_cast<std::uintptr_t>(address);
 		register_info.range.len = length;
@@ -74,7 +99,7 @@ namespace osprey::memprog {
 		}
 	}
 
-	void PageFaultWatcher::unwatch_virtual_address_range(void* address, std::size_t length) {
+	void UFFDWatcher::unwatch_range(void* address, std::size_t length) {
 		struct uffdio_range range_info;
 		range_info.start = reinterpret_cast<std::uintptr_t>(address);
 		range_info.len = length;
@@ -83,7 +108,7 @@ namespace osprey::memprog {
 		}
 	}
 
-	bool PageFaultWatcher::handle_pending_faults(std::size_t batch_size) {
+	bool UFFDWatcher::handle_pending_faults(std::size_t batch_size) {
 		this->total_uffd_latencies.start_event();
 
 		struct uffd_msg msgs[batch_size];
@@ -113,12 +138,7 @@ namespace osprey::memprog {
 			if (msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_WRITE) {
 				page_address.mark_write_page_address();
 			}
-			std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>>::iterator handler_it =
-				this->programmers.find(ptid);
-			if (handler_it == this->programmers.end()) {
-				handler_it = this->programmers.insert(handler_it, {ptid, this->handler_factory(ptid, lib::memprog_fd)});
-			}
-			handler_it->second->handle_access(page_address);
+			this->get_handler(ptid)->handle_access(page_address);
 			this->page_fault_latencies.finish_event();
 
 			if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {
@@ -161,19 +181,19 @@ namespace osprey::memprog {
 		return false;
 	}
 
-	void PageFaultWatcher::pause_watching() {
+	void UFFDWatcher::pause_watching() {
 		if (ioctl(this->fault_fd, UFFDIO_PAUSE, nullptr) != 0) {
 			throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_PAUSE)");
 		}
 	}
 
-	void PageFaultWatcher::unpause_watching() {
+	void UFFDWatcher::unpause_watching() {
 		if (ioctl(this->fault_fd, UFFDIO_UNPAUSE, nullptr) != 0) {
 			throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_UNPAUSE)");
 		}
 	}
 
-	void PageFaultWatcher::handle_page_faults(int exit_fd) {
+	void UFFDWatcher::handle_page_faults(int exit_fd) {
 		struct pollfd poll_fds[2];
 
 		poll_fds[0].fd = this->fault_fd;
@@ -195,7 +215,7 @@ namespace osprey::memprog {
 					return;
 				}
 
-				if (this->handle_pending_faults()) {
+				if (this->handle_pending_faults(8)) {
 					goto exit;
 				}
 			}
@@ -211,11 +231,6 @@ namespace osprey::memprog {
 	}
 
 	// TODO: Implement this function.
-	void PageFaultWatcher::finish() {
-	}
-
-	void PageFaultWatcher::set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory
-	) {
-		this->handler_factory = handler_factory;
+	void UFFDWatcher::finish() {
 	}
 }
