@@ -38,7 +38,7 @@ namespace osprey::memprog {
 		virtual void unwatch_range(void* address, std::size_t length) = 0;
 		virtual void pause_watching() = 0;
 		virtual void unpause_watching() = 0;
-		virtual void handle_page_faults(int exit_fd) = 0;
+		virtual void handle_page_faults() = 0;
 		virtual void finish() = 0;
 
 		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory);
@@ -71,7 +71,7 @@ namespace osprey::memprog {
 		virtual void unwatch_range(void* address, std::size_t length) override;
 		virtual void pause_watching() override;
 		virtual void unpause_watching() override;
-		virtual void handle_page_faults(int exit_fd) override;
+		virtual void handle_page_faults() override;
 		virtual void finish() override;
 
 	private:
@@ -82,6 +82,22 @@ namespace osprey::memprog {
 		util::DisjointLatencyStreamStats total_uffd_latencies;
 		util::DisjointLatencyStreamStats continue_uffd_latencies;
 		util::DisjointLatencyStreamStats zeropage_uffd_latencies;
+	};
+
+	class RecordWatcher : public PageFaultWatcher {
+	public:
+		RecordWatcher();
+		virtual ~RecordWatcher();
+
+		virtual void watch_range(void* address, std::size_t length) override;
+		virtual void unwatch_range(void* address, std::size_t length) override;
+		virtual void pause_watching() override;
+		virtual void unpause_watching() override;
+		virtual void handle_page_faults() override;
+		virtual void finish() override;
+
+	private:
+		virtual bool handle_pending_faults(std::size_t batch_size) override;
 	};
 }
 

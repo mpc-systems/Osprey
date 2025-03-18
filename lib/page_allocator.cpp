@@ -66,8 +66,7 @@ namespace osprey::lib {
 
 	class PageAllocator {
 	public:
-		PageAllocator(std::uint32_t tid)
-			: tid(tid), next_page_to_allocate(content_oblivious_memory_region_base), exit(false) {
+		PageAllocator(std::uint32_t tid) : tid(tid), next_page_to_allocate(content_oblivious_memory_region_base) {
 		}
 
 		virtual ~PageAllocator() {
@@ -109,11 +108,24 @@ namespace osprey::lib {
 			// return;
 		}
 
+		static std::unique_ptr<memprog::PageFaultWatcher> create_watcher() {
+			const Environment& env = Environment::get();
+
+			if (env.is_programmed_mode()) {
+				return std::make_unique<memprog::UFFDWatcher>("Programmer ");
+			} else if (env.is_speculative_mode()) {
+				return std::make_unique<memprog::RecordWatcher>();
+			} else {
+				return nullptr;
+			}
+		}
+
 		const std::uint32_t tid;
 
 		void* memory_region;
 		std::uintptr_t next_page_to_allocate;
-		std::atomic<bool> exit;
+
+		inline static std::unique_ptr<memprog::PageFaultWatcher> watcher = PageAllocator::create_watcher();
 	};
 
 	class RegularPageAllocator final : public PageAllocator {
@@ -217,36 +229,22 @@ namespace osprey::lib {
 					osprey_fail("unrecognized tracing algorithm");
 					break;
 				}
-				RegularPageAllocator::watcher->handle_page_faults(this->fault_handler_exit_fd);
+				RegularPageAllocator::watcher->handle_page_faults();
 			} catch (std::system_error& se) {
 				osprey_fail(se.what());
 			}
 		}
 
 		void spawn_fault_handler_thread() {
-			this->fault_handler_exit_fd = eventfd(0, EFD_NONBLOCK);
-			if (this->fault_handler_exit_fd == -1) {
-				osprey_fail_perror("eventfd");
-			}
 			this->fault_handler = std::thread(&RegularPageAllocator::fault_handler_thread, this);
 		}
 
 		void exit_fault_handler_thread() {
-			{
-				const constexpr std::uint64_t one = 1;
-				if (write(this->fault_handler_exit_fd, &one, sizeof(one)) == -1) {
-					osprey_fail_perror("write");
-				}
-			}
+			PageAllocator::watcher->exit();
 			this->fault_handler.join();
-			close(this->fault_handler_exit_fd);
 		}
 
 		std::thread fault_handler;
-		int fault_handler_exit_fd;
-
-		inline static std::unique_ptr<memprog::UFFDWatcher> watcher =
-			std::make_unique<memprog::UFFDWatcher>("Programmer ");
 	};
 
 	class SpeculativePageAllocator final : public PageAllocator {
@@ -338,7 +336,7 @@ namespace osprey::lib {
 		}
 
 		void exit_fault_handler_thread() {
-			this->exit = true;
+			PageAllocator::watcher->exit();
 			this->fault_handler.join();
 		}
 
@@ -397,7 +395,7 @@ namespace osprey::lib {
 				return address_counts;
 			};
 
-			while (!this->exit) {
+			while (!PageAllocator::watcher->exited()) {
 				pftracer.poll_rb(100);
 				pftracer.consume_rb();
 				// if (pftracer.queue_size() > window_size * 2) {
@@ -421,7 +419,6 @@ namespace osprey::lib {
 				}
 			}
 
-		exit:
 			pftracer.consume_rb();
 			pf_counts += handle_access_before(
 				std::integral_constant<bool, true>(), std::numeric_limits<std::uint64_t>::max() - 1

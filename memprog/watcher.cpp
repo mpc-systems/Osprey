@@ -193,19 +193,19 @@ namespace osprey::memprog {
 		}
 	}
 
-	void UFFDWatcher::handle_page_faults(int exit_fd) {
-		struct pollfd poll_fds[2];
+	void UFFDWatcher::handle_page_faults() {
+		struct pollfd poll_fds[1];
 
 		poll_fds[0].fd = this->fault_fd;
 		poll_fds[0].events = POLLIN;
 
-		poll_fds[1].fd = exit_fd;
-		poll_fds[1].events = POLLIN;
-
-		for (;;) {
-			int rv = poll(poll_fds, 2, -1);
+		while (!this->exited()) {
+			int rv = poll(poll_fds, 1, 10);
 			if (rv == -1) {
 				throw std::system_error(errno, std::generic_category(), "poll");
+			}
+			if (rv == 0) {
+				continue;
 			}
 
 			if (poll_fds[0].revents != 0) {
@@ -219,11 +219,6 @@ namespace osprey::memprog {
 					goto exit;
 				}
 			}
-
-			if (poll_fds[1].revents != 0) {
-				/* Exit signal */
-				goto exit;
-			}
 		}
 
 	exit:
@@ -232,5 +227,38 @@ namespace osprey::memprog {
 
 	// TODO: Implement this function.
 	void UFFDWatcher::finish() {
+	}
+
+	RecordWatcher::RecordWatcher() : PageFaultWatcher() {
+	}
+
+	RecordWatcher::~RecordWatcher() {
+	}
+
+	void RecordWatcher::watch_range(void* address, std::size_t length) {
+		(void) address;
+		(void) length;
+	}
+
+	void RecordWatcher::unwatch_range(void* address, std::size_t length) {
+		(void) address;
+		(void) length;
+	}
+
+	void RecordWatcher::pause_watching() {
+	}
+
+	void RecordWatcher::unpause_watching() {
+	}
+
+	void RecordWatcher::handle_page_faults() {
+	}
+
+	void RecordWatcher::finish() {
+	}
+
+	bool RecordWatcher::handle_pending_faults(std::size_t batch_size) {
+		(void) batch_size;
+		return false;
 	}
 }
