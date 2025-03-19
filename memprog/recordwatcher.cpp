@@ -15,6 +15,9 @@
 #include "pftracer/pftracerwrapper.hpp"
 
 namespace osprey::memprog {
+	using RecordQueue = util::SPSCQueueFixed<std::pair<std::uint64_t, util::PageAddress>>;
+	using FaultQueue = std::deque<std::pair<std::uint64_t, util::PageAddress>>;
+
 	class RecordWatcher : public PageFaultWatcher {
 	public:
 		RecordWatcher() : PageFaultWatcher() {
@@ -46,7 +49,6 @@ namespace osprey::memprog {
 		void handle_page_faults() override {
 			std::size_t pf_counts = 0;
 
-			std::unique_ptr<AccessHandler>& microset_tracer = this->get_handler(0);
 			pftracer::PFTracerWrapper pftracer = pftracer::PFTracerWrapper(
 				lib::Environment::get().get_window_size(), lib::content_oblivious_memory_region_base,
 				lib::content_oblivious_memory_region_size
@@ -55,30 +57,38 @@ namespace osprey::memprog {
 			while (!this->exited()) {
 				pftracer.poll_rb(100);
 				pftracer.consume_rb();
-				// if (this->faulted_accesses.size() > window_size * 2) {
-				//     std::cerr << "Queue size: " << this->faulted_accesses.size() << std::endl;
-				// }
 
 				struct timespec ts;
 				clock_gettime(CLOCK_MONOTONIC, &ts);
 				std::uint64_t timestamp = ts.tv_sec * 1000000000 + ts.tv_nsec;
 
-				pf_counts += handle_pending_faults<false>(microset_tracer, timestamp);
-				if (microset_tracer->paused()) {
-					for (std::pair<std::uint64_t, util::PageAddress>& page_address : this->faulted_accesses) {
-						if (!page_address.second.is_nofree_page_address()) {
-							microset_tracer->handle_remain_access(page_address.second);
-							page_address.second.mark_nofree_page_address();
+				for (std::pair<const std::uint32_t, std::pair<RecordQueue, FaultQueue>>& thread_page_accesses :
+					 this->page_accesses) {
+					std::unique_ptr<AccessHandler>& microset_tracer = this->get_handler(thread_page_accesses.first);
+					pf_counts += handle_pending_faults<false>(microset_tracer, thread_page_accesses.second, timestamp);
+					if (microset_tracer->paused()) {
+						for (std::pair<std::uint64_t, util::PageAddress>& page_address :
+							 thread_page_accesses.second.second) {
+							if (!page_address.second.is_nofree_page_address()) {
+								microset_tracer->handle_remain_access(page_address.second);
+								page_address.second.mark_nofree_page_address();
+							}
 						}
 					}
 				}
 			}
 
 			pftracer.consume_rb();
-			pf_counts += handle_pending_faults<true>(microset_tracer, std::numeric_limits<std::uint64_t>::max() - 1);
+			for (std::pair<const std::uint32_t, std::pair<RecordQueue, FaultQueue>>& thread_page_accesses :
+				 this->page_accesses) {
+				std::unique_ptr<AccessHandler>& microset_tracer = this->get_handler(thread_page_accesses.first);
+				pf_counts += handle_pending_faults<true>(
+					microset_tracer, thread_page_accesses.second, std::numeric_limits<std::uint64_t>::max() - 1
+				);
+				microset_tracer->finish();
+			}
 
 			std::cerr << "Total page faults: " << pf_counts << std::endl;
-			microset_tracer->finish();
 		}
 
 		void finish() override {
@@ -88,15 +98,18 @@ namespace osprey::memprog {
 			std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source
 		) override {
 			if (source == PageAccessSource::RECORD) {
-				this->recorded_accesses.push(page_address);
+				this->get_page_accesses(tid).first.push(page_address);
 			} else if (source == PageAccessSource::EBPF) {
-				this->faulted_accesses.push_back(page_address);
+				this->get_page_accesses(tid).second.push_back(page_address);
 			}
 		}
 
 	private:
 		template <bool force>
-		std::size_t handle_pending_faults(std::unique_ptr<AccessHandler>& handler, std::uint64_t timestamp) {
+		std::size_t handle_pending_faults(
+			std::unique_ptr<AccessHandler>& handler, std::pair<RecordQueue, FaultQueue>& thread_page_accesses,
+			std::uint64_t timestamp
+		) {
 			std::size_t address_counts = 0;
 			while (true) {
 				if (handler->paused()) {
@@ -109,17 +122,17 @@ namespace osprey::memprog {
 					}
 				}
 				std::pair<std::uint64_t, util::PageAddress> ebpf_page_address =
-					(this->faulted_accesses.empty())
+					(thread_page_accesses.second.empty())
 						? std::make_pair(
 							  std::numeric_limits<std::uint64_t>::max(), util::PageAddress::make_empty_page_address()
 						  )
-						: this->faulted_accesses.front();
+						: thread_page_accesses.second.front();
 				std::pair<std::uint64_t, util::PageAddress> user_page_address =
-					(this->recorded_accesses.size() == 0)
+					(thread_page_accesses.first.size() == 0)
 						? std::make_pair(
 							  std::numeric_limits<std::uint64_t>::max(), util::PageAddress::make_empty_page_address()
 						  )
-						: this->recorded_accesses.front();
+						: thread_page_accesses.first.front();
 
 				if (ebpf_page_address.first > timestamp && user_page_address.first > timestamp) {
 					break;
@@ -127,10 +140,10 @@ namespace osprey::memprog {
 
 				if (ebpf_page_address.first < user_page_address.first) {
 					handler->handle_access(ebpf_page_address.second);
-					this->faulted_accesses.pop_front();
+					thread_page_accesses.second.pop_front();
 				} else {
 					handler->handle_access(user_page_address.second);
-					this->recorded_accesses.pop();
+					thread_page_accesses.first.pop();
 				}
 
 				address_counts += 1;
@@ -173,8 +186,18 @@ namespace osprey::memprog {
 			}
 		}
 
-		util::SPSCQueueFixed<std::pair<std::uint64_t, util::PageAddress>> recorded_accesses;
-		std::deque<std::pair<std::uint64_t, util::PageAddress>> faulted_accesses;
+		inline std::pair<RecordQueue, FaultQueue>& get_page_accesses(std::uint32_t tid) {
+			std::unordered_map<std::uint32_t, std::pair<RecordQueue, FaultQueue>>::iterator it =
+				this->page_accesses.find(tid);
+			if (it == this->page_accesses.end()) {
+				it = this->page_accesses.emplace_hint(
+					it, std::piecewise_construct, std::forward_as_tuple(tid), std::forward_as_tuple()
+				);
+			}
+			return it->second;
+		}
+
+		std::unordered_map<std::uint32_t, std::pair<RecordQueue, FaultQueue>> page_accesses;
 	};
 
 	std::unique_ptr<PageFaultWatcher> create_record_watcher() {
