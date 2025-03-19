@@ -67,59 +67,8 @@ namespace osprey::memprog {
 		std::atomic<bool> exit_;
 	};
 
-	/**
-	 * @brief Wraps a userfaultfd file descriptor.
-	 *
-	 */
-	class UFFDWatcher : public PageFaultWatcher {
-	public:
-		UFFDWatcher(const std::string& label = "");
-		virtual ~UFFDWatcher();
-
-		void watch_range(void* address, std::size_t length) override;
-		void unwatch_range(void* address, std::size_t length) override;
-		void pause_watching() override;
-		void unpause_watching() override;
-		void handle_page_faults() override;
-		void finish() override;
-		void access_page(
-			std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source
-		) override;
-
-	private:
-		bool handle_pending_faults();
-		void setup_watcher_thread();
-
-		int fault_fd;
-		util::DisjointLatencyStreamStats page_fault_latencies;
-		util::DisjointLatencyStreamStats total_uffd_latencies;
-		util::DisjointLatencyStreamStats continue_uffd_latencies;
-		util::DisjointLatencyStreamStats zeropage_uffd_latencies;
-	};
-
-	class RecordWatcher : public PageFaultWatcher {
-	public:
-		RecordWatcher();
-		virtual ~RecordWatcher();
-
-		void watch_range(void* address, std::size_t length) override;
-		void unwatch_range(void* address, std::size_t length) override;
-		void pause_watching() override;
-		void unpause_watching() override;
-		void handle_page_faults() override;
-		void finish() override;
-		void access_page(
-			std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source
-		) override;
-
-	private:
-		template <bool force>
-		std::size_t handle_pending_faults(std::unique_ptr<AccessHandler>& handler, std::uint64_t timestamp);
-		void setup_watcher_thread();
-
-		util::SPSCQueueFixed<std::pair<std::uint64_t, util::PageAddress>> recorded_accesses;
-		std::deque<std::pair<std::uint64_t, util::PageAddress>> faulted_accesses;
-	};
+	std::unique_ptr<PageFaultWatcher> create_uffd_watcher();
+	std::unique_ptr<PageFaultWatcher> create_record_watcher();
 
 	void
 	access_page(std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source);

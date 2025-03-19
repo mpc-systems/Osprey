@@ -52,16 +52,6 @@
 
 namespace osprey::lib {
 	constexpr const char aliased_segment_path[] = "/dev/aliased";
-	constexpr const int programmed_mode_core_id = 0;
-	constexpr const int speculative_mode_core_id = 1;
-
-	static void check_page_size() {
-		/* Sanity-check the page size. */
-		long detected_page_size = sysconf(_SC_PAGESIZE);
-		if (detected_page_size != page_size) {
-			osprey_fail("detected page size is not the expected value");
-		}
-	}
 
 	class PageAllocator {
 	public:
@@ -93,16 +83,6 @@ namespace osprey::lib {
 			}
 		}
 
-		void bind_to_core(int core_id) {
-			// cpu_set_t cpuset;
-			// CPU_ZERO(&cpuset);
-			// CPU_SET(core_id, &cpuset);
-			// if (sched_setaffinity(0, sizeof(cpuset), &cpuset) != 0) {
-			//     osprey_fail_perror("sched_setaffinity");
-			// }
-			// return;
-		}
-
 		const std::uint32_t tid;
 
 		void* memory_region;
@@ -112,7 +92,6 @@ namespace osprey::lib {
 	class RegularPageAllocator final : public PageAllocator {
 	public:
 		RegularPageAllocator(std::uint32_t tid) : PageAllocator(tid) {
-			this->bind_to_core(programmed_mode_core_id);
 			this->create_anonymous_mapping();
 		}
 
@@ -158,7 +137,6 @@ namespace osprey::lib {
 	class SpeculativePageAllocator final : public PageAllocator {
 	public:
 		SpeculativePageAllocator(std::uint32_t tid) : PageAllocator(tid) {
-			this->bind_to_core(speculative_mode_core_id);
 			this->create_anonymous_mapping();
 		}
 
