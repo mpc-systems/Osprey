@@ -39,12 +39,13 @@ namespace osprey::memprog {
 		virtual void handle_access(util::PageAddress page_address) = 0;
 		virtual void finish() = 0;
 
+		virtual void handle_remain_access(util::PageAddress page_address) {
+		}
+
 		virtual bool paused() {
 			return false;
 		}
 	};
-
-	void read_accesses(int input_fd, AccessHandler& handler);
 
 	class NoOpSinkHandler final : public AccessHandler {
 	public:
@@ -56,19 +57,19 @@ namespace osprey::memprog {
 
 	class DebugAccessHandler final : public AccessHandler {
 	public:
-		DebugAccessHandler(const std::string& name, AccessHandler& next_handler);
+		DebugAccessHandler(const std::string& name, std::unique_ptr<AccessHandler> next_handler);
 
 		void handle_access(util::PageAddress page_address) override;
 		void finish() override;
 
 	private:
 		std::string label;
-		AccessHandler& next;
+		std::unique_ptr<AccessHandler> next;
 	};
 
 	class OutputAccessHandler final : public AccessHandler {
 	public:
-		OutputAccessHandler(int output_fd, AccessHandler& next_handler);
+		OutputAccessHandler(int output_fd, std::unique_ptr<AccessHandler> next_handler);
 
 		void handle_access(util::PageAddress page_address) override;
 		void finish() override;
@@ -76,7 +77,7 @@ namespace osprey::memprog {
 
 	private:
 		int fd;
-		AccessHandler& next;
+		std::unique_ptr<AccessHandler> next;
 
 		util::InterProcessQueue<util::PageAddress> page_address_ipqueue;
 		std::atomic<bool> writing;
@@ -84,14 +85,14 @@ namespace osprey::memprog {
 
 	class OutputStreamAccessHandler final : public AccessHandler {
 	public:
-		OutputStreamAccessHandler(std::ostream& output_stream, AccessHandler& next_handler);
+		OutputStreamAccessHandler(std::ostream& output_stream, std::unique_ptr<AccessHandler> next_handler);
 
 		void handle_access(util::PageAddress page_address) override;
 		void finish() override;
 
 	private:
 		std::ostream& output;
-		AccessHandler& next;
+		std::unique_ptr<AccessHandler> next;
 	};
 }
 

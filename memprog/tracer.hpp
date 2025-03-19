@@ -38,12 +38,12 @@ namespace osprey::memprog {
 
 	class MicrosetTracer final : public AccessHandler {
 	public:
-		MicrosetTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
+		MicrosetTracer(int target_process_fd, std::size_t window_size, std::unique_ptr<AccessHandler> next_handler);
 		void handle_access(util::PageAddress page_address) override;
 		void finish() override;
 		bool paused() override;
 
-		void handle_remain_access(util::PageAddress page_address);
+		void handle_remain_access(util::PageAddress page_address) override;
 
 		void set_window_size(std::size_t window_size);
 
@@ -53,12 +53,12 @@ namespace osprey::memprog {
 		std::set<util::PageAddress> current_microset;
 		int target_fd;
 		std::size_t max_microset_size;
-		AccessHandler& next;
+		std::unique_ptr<AccessHandler> next;
 	};
 
 	class FIFOTracer final : public AccessHandler {
 	public:
-		FIFOTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler);
+		FIFOTracer(int target_process_fd, std::size_t window_size, std::unique_ptr<AccessHandler> next_handler);
 		void handle_access(util::PageAddress page_address) override;
 		void finish() override;
 
@@ -70,7 +70,7 @@ namespace osprey::memprog {
 		std::queue<util::PageAddress> current_window;
 		int target_fd;
 		std::size_t max_window_size;
-		AccessHandler& next;
+		std::unique_ptr<AccessHandler> next;
 	};
 }
 

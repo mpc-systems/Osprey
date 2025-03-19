@@ -37,8 +37,10 @@
 #include "memprog/handler.hpp"
 
 namespace osprey::memprog {
-	MicrosetTracer::MicrosetTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler)
-		: target_fd(target_process_fd), max_microset_size(window_size), next(next_handler) {
+	MicrosetTracer::MicrosetTracer(
+		int target_process_fd, std::size_t window_size, std::unique_ptr<AccessHandler> next_handler
+	)
+		: target_fd(target_process_fd), max_microset_size(window_size), next(std::move(next_handler)) {
 		assert(window_size != 0);
 	}
 
@@ -49,7 +51,7 @@ namespace osprey::memprog {
 		}
 
 		if (this->current_microset.insert(static_cast<std::uintptr_t>(page_address)).second) {
-			this->next.handle_access(page_address);
+			this->next->handle_access(page_address);
 		}
 	}
 
@@ -58,11 +60,11 @@ namespace osprey::memprog {
 		 * Don't drain the microset here; process_madvise yields ESRCH if the process has
 		 * exited, even if it has not been waited on.
 		 */
-		this->next.finish();
+		this->next->finish();
 	}
 
 	bool MicrosetTracer::paused() {
-		return this->next.paused();
+		return this->next->paused();
 	}
 
 	void MicrosetTracer::handle_remain_access(util::PageAddress page_address) {
@@ -96,8 +98,8 @@ namespace osprey::memprog {
 		}
 	}
 
-	FIFOTracer::FIFOTracer(int target_process_fd, std::size_t window_size, AccessHandler& next_handler)
-		: target_fd(target_process_fd), max_window_size(window_size), next(next_handler) {
+	FIFOTracer::FIFOTracer(int target_process_fd, std::size_t window_size, std::unique_ptr<AccessHandler> next_handler)
+		: target_fd(target_process_fd), max_window_size(window_size), next(std::move(next_handler)) {
 		assert(window_size != 0);
 	}
 
@@ -110,11 +112,11 @@ namespace osprey::memprog {
 		}
 
 		this->current_window.push(page_address);
-		this->next.handle_access(page_address);
+		this->next->handle_access(page_address);
 	}
 
 	void FIFOTracer::finish() {
-		this->next.finish();
+		this->next->finish();
 	}
 
 	void FIFOTracer::set_window_size(std::size_t window_size) {

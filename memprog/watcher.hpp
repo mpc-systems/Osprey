@@ -29,6 +29,12 @@
 #include "util/streamstats.hpp"
 
 namespace osprey::memprog {
+	enum PageAccessSource {
+		RECORD = 0,
+		EBPF = 1,
+		UFFD = 2
+	};
+
 	class PageFaultWatcher {
 	public:
 		PageFaultWatcher();
@@ -39,21 +45,19 @@ namespace osprey::memprog {
 		virtual void unwatch_range(void* address, std::size_t length) = 0;
 		virtual void pause_watching() = 0;
 		virtual void unpause_watching() = 0;
-		virtual void add_page_fault(int tid, std::pair<std::uint64_t, util::PageAddress> page_address) = 0;
 		virtual void handle_page_faults() = 0;
 		virtual void finish() = 0;
+		virtual void access_page(
+			std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source
+		) = 0;
 
 		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory);
 		void exit();
 		bool exited() const;
 
-		util::SPSCQueueFixed<std::pair<std::uint64_t, util::PageAddress>> recorded_accesses;
-		std::deque<std::pair<std::uint64_t, util::PageAddress>> faulted_accesses;
-
 	protected:
-		virtual bool handle_pending_faults(std::size_t batch_size) = 0;
-
 		std::unique_ptr<AccessHandler>& get_handler(int tid);
+		std::thread watcher_thread;
 
 	private:
 		std::unique_ptr<AccessHandler> create_handler(int tid);
@@ -72,16 +76,19 @@ namespace osprey::memprog {
 		UFFDWatcher(const std::string& label = "");
 		virtual ~UFFDWatcher();
 
-		virtual void watch_range(void* address, std::size_t length) override;
-		virtual void unwatch_range(void* address, std::size_t length) override;
-		virtual void pause_watching() override;
-		virtual void unpause_watching() override;
-		virtual void add_page_fault(int tid, std::pair<std::uint64_t, util::PageAddress> page_address) override;
-		virtual void handle_page_faults() override;
-		virtual void finish() override;
+		void watch_range(void* address, std::size_t length) override;
+		void unwatch_range(void* address, std::size_t length) override;
+		void pause_watching() override;
+		void unpause_watching() override;
+		void handle_page_faults() override;
+		void finish() override;
+		void access_page(
+			std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source
+		) override;
 
 	private:
-		virtual bool handle_pending_faults(std::size_t batch_size) override;
+		bool handle_pending_faults();
+		void setup_watcher_thread();
 
 		int fault_fd;
 		util::DisjointLatencyStreamStats page_fault_latencies;
@@ -95,19 +102,29 @@ namespace osprey::memprog {
 		RecordWatcher();
 		virtual ~RecordWatcher();
 
-		virtual void watch_range(void* address, std::size_t length) override;
-		virtual void unwatch_range(void* address, std::size_t length) override;
-		virtual void pause_watching() override;
-		virtual void unpause_watching() override;
-		virtual void add_page_fault(int tid, std::pair<std::uint64_t, util::PageAddress> page_address) override;
-		virtual void handle_page_faults() override;
-		virtual void finish() override;
+		void watch_range(void* address, std::size_t length) override;
+		void unwatch_range(void* address, std::size_t length) override;
+		void pause_watching() override;
+		void unpause_watching() override;
+		void handle_page_faults() override;
+		void finish() override;
+		void access_page(
+			std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source
+		) override;
 
 	private:
-		virtual bool handle_pending_faults(std::size_t batch_size) override;
+		template <bool force>
+		std::size_t handle_pending_faults(std::unique_ptr<AccessHandler>& handler, std::uint64_t timestamp);
+		void setup_watcher_thread();
+
+		util::SPSCQueueFixed<std::pair<std::uint64_t, util::PageAddress>> recorded_accesses;
+		std::deque<std::pair<std::uint64_t, util::PageAddress>> faulted_accesses;
 	};
 
-	void access_range(std::uint32_t tid, std::uint64_t timestamp, void* address, std::size_t length);
+	void
+	access_page(std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source);
+	void watch_range(void* address, std::size_t length);
+	void unwatch_range(void* address, std::size_t length);
 }
 
 #endif

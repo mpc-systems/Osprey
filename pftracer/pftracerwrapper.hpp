@@ -32,11 +32,12 @@ namespace osprey::pftracer {
 			return 0;
 		}
 
-		memprog::access_range(
-			0, static_cast<long unsigned int*>(data)[0],
-			reinterpret_cast<void*>(static_cast<long unsigned int*>(data)[1]), 4096
+		memprog::access_page(
+			0,
+			{reinterpret_cast<long unsigned int*>(data)[0],
+			 util::PageAddress(reinterpret_cast<long unsigned int*>(data)[1])},
+			memprog::PageAccessSource::EBPF
 		);
-
 		return 0;
 	}
 
