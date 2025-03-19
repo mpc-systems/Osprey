@@ -46,9 +46,9 @@ namespace osprey::memprog {
 		}
 
 		virtual ~UFFDWatcher() {
-			close(this->fault_fd);
 			this->exit();
 			this->watcher_thread.join();
+			close(this->fault_fd);
 		}
 
 		void watch_range(void* address, std::size_t length) override {

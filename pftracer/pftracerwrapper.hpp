@@ -28,14 +28,13 @@
 
 namespace osprey::pftracer {
 	static int process_pf_event(void* ctx, void* data, size_t data_sz) {
-		if (data_sz != sizeof(long unsigned int) * 2 || data == NULL) {
+		if (data_sz != sizeof(long unsigned int) * 4 || data == NULL) {
 			return 0;
 		}
 
+		long unsigned int* addr_data = reinterpret_cast<long unsigned int*>(data);
 		memprog::access_page(
-			0,
-			{reinterpret_cast<long unsigned int*>(data)[0],
-			 util::PageAddress(reinterpret_cast<long unsigned int*>(data)[1])},
+			static_cast<std::uint32_t>(addr_data[2]), {addr_data[0], util::PageAddress(addr_data[1])},
 			memprog::PageAccessSource::EBPF
 		);
 		return 0;

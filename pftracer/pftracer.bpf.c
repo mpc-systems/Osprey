@@ -51,15 +51,15 @@ static __always_inline long get_flags() {
 SEC("tp/exceptions/page_fault_user")
 
 int handle_tp(struct trace_event_raw_x86_exceptions* ctx) {
-	int pid = bpf_get_current_pid_tgid() >> 32;
+	int pid_tgid = bpf_get_current_pid_tgid();
 	long unsigned int* page_address;
 
-	if (pid != target_pid)
+	if ((pid_tgid >> 32) != target_pid)
 		return 0;
 	if (ctx->address < page_address_start || ctx->address > page_address_end)
 		return 0;
 
-	page_address = bpf_ringbuf_reserve(&rb, sizeof(long unsigned int) * 2, 0);
+	page_address = bpf_ringbuf_reserve(&rb, sizeof(long unsigned int) * 4, 0);
 	if (!page_address) {
 		bpf_printk("Failed to reserve page_address\n");
 		return 0;
@@ -68,6 +68,7 @@ int handle_tp(struct trace_event_raw_x86_exceptions* ctx) {
 	page_address[0] = bpf_ktime_get_ns();
 	page_address[1] = mask_page_address(ctx->address);
 	page_address[1] |= (ctx->error_code & (1 << 1)) ? write_page_address : 0;
+	page_address[2] = pid_tgid;
 	bpf_ringbuf_submit(page_address, get_flags());
 
 	return 0;
