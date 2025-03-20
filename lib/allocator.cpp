@@ -90,6 +90,9 @@ namespace osprey::lib {
 
 		Slab* slab =
 			this->slabs_mapping[(ptr_addr - content_oblivious_memory_region_base) / (page_size * min_pages_per_slab)];
+		if (slab == nullptr) {
+			return;
+		}
 		object_size = slab->object_size;
 		if (ptr_addr < slab->pages || ptr_addr > (slab->pages + (page_size * slab->num_pages))) {
 			osprey::lib::osprey_fail("Address does not correspond to an allocation");

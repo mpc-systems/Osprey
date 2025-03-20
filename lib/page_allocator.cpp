@@ -55,7 +55,7 @@ namespace osprey::lib {
 
 	class PageAllocator {
 	public:
-		PageAllocator(std::uint32_t tid) : tid(tid), next_page_to_allocate(content_oblivious_memory_region_base) {
+		PageAllocator(): next_page_to_allocate(content_oblivious_memory_region_base) {
 		}
 
 		virtual ~PageAllocator() {
@@ -63,14 +63,14 @@ namespace osprey::lib {
 
 		virtual void* allocate_pages(std::size_t num_pages) = 0;
 
-		void drop_pages(void* ptr, std::size_t num_pages) {
+		static void drop_pages(void* ptr, std::size_t num_pages) {
 			if (madvise(ptr, num_pages * page_size, MADV_DONTNEED) == -1) {
 				osprey_fail_perror("madvise(MADV_DONTNEED)");
 			}
 		}
 
 		std::uintptr_t get_total_bytes_allocated() const {
-			return this->next_page_to_allocate - content_oblivious_memory_region_base;
+			return this->next_page_to_allocate.load() - content_oblivious_memory_region_base;
 		}
 
 	protected:
@@ -83,15 +83,12 @@ namespace osprey::lib {
 			}
 		}
 
-		const std::uint32_t tid;
-
-		void* memory_region;
-		std::uintptr_t next_page_to_allocate;
+		std::atomic<std::uintptr_t> next_page_to_allocate;
 	};
 
 	class RegularPageAllocator final : public PageAllocator {
 	public:
-		RegularPageAllocator(std::uint32_t tid) : PageAllocator(tid) {
+		RegularPageAllocator() : PageAllocator() {
 			this->create_anonymous_mapping();
 		}
 
@@ -100,9 +97,9 @@ namespace osprey::lib {
 		}
 
 		void* allocate_pages(std::size_t num_pages) override {
-			void* rv = reinterpret_cast<void*>(this->next_page_to_allocate);
+			void* rv = reinterpret_cast<void*>(this->next_page_to_allocate.load());
 
-			this->next_page_to_allocate += num_pages * page_size;
+			this->next_page_to_allocate.fetch_add(num_pages * page_size);
 
 			try {
 				memprog::watch_range(rv, num_pages * page_size);
@@ -122,21 +119,21 @@ namespace osprey::lib {
 			 *
 			 * We need MAP_SHARED for userfaultfd to work.
 			 */
-			this->memory_region = mmap(
+			void* rv = mmap(
 				reinterpret_cast<void*>(content_oblivious_memory_region_base), content_oblivious_memory_region_size,
 				PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0
 			);
-			if (this->memory_region == MAP_FAILED) {
+			if (rv == MAP_FAILED) {
 				osprey_fail_perror("mmap");
 			}
 
-			assert(reinterpret_cast<std::uintptr_t>(this->memory_region) == content_oblivious_memory_region_base);
+			assert(reinterpret_cast<std::uintptr_t>(rv) == content_oblivious_memory_region_base);
 		}
 	};
 
 	class SpeculativePageAllocator final : public PageAllocator {
 	public:
-		SpeculativePageAllocator(std::uint32_t tid) : PageAllocator(tid) {
+		SpeculativePageAllocator() : PageAllocator(), aliased_segment_fd(open(aliased_segment_path, O_RDWR)) {
 			this->create_anonymous_mapping();
 		}
 
@@ -149,9 +146,9 @@ namespace osprey::lib {
 		}
 
 		void* allocate_pages(std::size_t num_pages) override {
-			void* rv = reinterpret_cast<void*>(this->next_page_to_allocate);
+			void* rv = reinterpret_cast<void*>(this->next_page_to_allocate.load());
 
-			this->next_page_to_allocate += num_pages * page_size;
+			this->next_page_to_allocate.fetch_add(num_pages * page_size);
 
 			return rv;
 		}
@@ -165,28 +162,27 @@ namespace osprey::lib {
 			 *
 			 * We need MAP_SHARED for userfaultfd to work.
 			 */
-			this->aliased_segment_fd = open(aliased_segment_path, O_RDWR);
 			if (this->aliased_segment_fd == -1) {
 				osprey_fail_perror("open");
 			}
-			this->memory_region = mmap(
+			void* rv = mmap(
 				reinterpret_cast<void*>(content_oblivious_memory_region_base),
-				content_oblivious_memory_region_size + ignored_memory_region_size, PROT_READ | PROT_WRITE,
+				content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
 				MAP_SHARED | MAP_FIXED_NOREPLACE | MAP_NORESERVE, this->aliased_segment_fd, 0
 			);
-			if (this->memory_region == MAP_FAILED) {
+			if (rv == MAP_FAILED) {
 				osprey_fail_perror("mmap");
 			}
 
-			assert(reinterpret_cast<std::uintptr_t>(this->memory_region) == content_oblivious_memory_region_base);
+			assert(reinterpret_cast<std::uintptr_t>(rv) == content_oblivious_memory_region_base);
 		}
 
-		int aliased_segment_fd;
+		const int aliased_segment_fd;
 	};
 
 	class DefaultPageAllocator : public PageAllocator {
 	public:
-		DefaultPageAllocator(std::uint32_t tid) : PageAllocator(tid) {
+		DefaultPageAllocator() : PageAllocator() {
 		}
 
 		virtual ~DefaultPageAllocator() {
@@ -197,35 +193,25 @@ namespace osprey::lib {
 		}
 	};
 
-	static std::unique_ptr<PageAllocator> create_page_allocator(std::uint32_t tid) {
+	static std::unique_ptr<PageAllocator> create_page_allocator() {
 		const Environment& env = Environment::get();
 		if (env.is_speculative_mode()) {
-			return std::make_unique<SpeculativePageAllocator>(tid);
+			return std::make_unique<SpeculativePageAllocator>();
 		} else if (env.is_programmed_mode()) {
-			return std::make_unique<RegularPageAllocator>(tid);
+			return std::make_unique<RegularPageAllocator>();
 		} else {
-			return std::make_unique<DefaultPageAllocator>(tid);
+			return std::make_unique<DefaultPageAllocator>();
 		}
 	}
 
-	static std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>> page_allocators;
+	static std::unique_ptr<PageAllocator> page_allocator = create_page_allocator();
 
 	void* content_oblivious_page_allocate(std::size_t num_pages) {
-		std::uint32_t tid = gettid();
-		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
-		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
-		}
-		return it->second->allocate_pages(num_pages);
+		return page_allocator->allocate_pages(num_pages);
 	}
 
 	void content_oblivious_page_drop(void* ptr, std::size_t num_pages) {
-		std::uint32_t tid = gettid();
-		std::unordered_map<std::uint32_t, std::unique_ptr<PageAllocator>>::iterator it = page_allocators.find(tid);
-		if (it == page_allocators.end()) {
-			it = page_allocators.insert(it, {tid, create_page_allocator(tid)});
-		}
-		it->second->drop_pages(ptr, num_pages);
+		PageAllocator::drop_pages(ptr, num_pages);
 	}
 
 	void content_oblivious_record_access(std::pair<std::uint64_t, util::PageAddress> page_address) {

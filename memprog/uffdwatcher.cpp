@@ -26,10 +26,9 @@ namespace osprey::memprog {
 	class UFFDWatcher : public PageFaultWatcher {
 	public:
 		UFFDWatcher(const std::string& label = "")
-			: PageFaultWatcher(), page_fault_latencies(label + "Page Fault", true),
+			: PageFaultWatcher(), fault_fd(syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK)), page_fault_latencies(label + "Page Fault", true),
 			  continue_uffd_latencies(label + "Continue-UFFD", true),
 			  zeropage_uffd_latencies(label + "ZeroPage-UFFD", true), total_uffd_latencies(label + "Total UFFD", true) {
-			this->fault_fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK);
 			if (this->fault_fd == -1) {
 				throw std::system_error(errno, std::generic_category(), "syscall(SYS_userfaultfd)");
 			}
@@ -232,7 +231,8 @@ namespace osprey::memprog {
 			}
 		}
 
-		int fault_fd;
+		const int fault_fd;
+
 		util::DisjointLatencyStreamStats page_fault_latencies;
 		util::DisjointLatencyStreamStats total_uffd_latencies;
 		util::DisjointLatencyStreamStats continue_uffd_latencies;
