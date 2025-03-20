@@ -42,6 +42,7 @@
 #include <unordered_set>
 
 #include "lib/environment.hpp"
+#include "lib/mapreduce.hpp"
 #include "lib/page.hpp"
 #include "lib/page_allocator.hpp"
 #include "memprog/circbuffer.hpp"
@@ -379,7 +380,7 @@ namespace osprey::memprog {
 	}
 
 	Buffered3POProgrammer::Buffered3POProgrammer(
-		pid_t target_pid, std::uint32_t tid, int trace_fd, std::size_t mem_limit_low, std::size_t mem_limit_high,
+		pid_t target_pid, std::uint32_t tid, std::size_t mem_limit_low, std::size_t mem_limit_high,
 		std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::function<void()> pause_watching,
 		std::function<void()> unpause_watching
 	)
@@ -390,7 +391,7 @@ namespace osprey::memprog {
 		  swapin_page_sets(3, {util::PageAddress::make_initial_page_address(), {}}),
 		  swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
 		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0),
-		  page_address_ipqueue(trace_fd) {
+		  page_address_ipqueue(MapReduce::getoid(tid)) {
 	}
 
 	Buffered3POProgrammer::~Buffered3POProgrammer() {

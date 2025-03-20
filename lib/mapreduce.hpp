@@ -1,5 +1,9 @@
+#ifndef OSPREY_LIB_MAPREDUCE_HPP
+#define OSPREY_LIB_MAPREDUCE_HPP
+
 #include <functional>
 #include <thread>
+#include <unordered_map>
 
 namespace osprey::lib {
 	// General MapReduce Framework
@@ -12,11 +16,17 @@ namespace osprey::lib {
 			std::vector<std::thread> threads;
 
 			for (std::size_t t = 0; t < num_threads; ++t) {
+				std::atomic<std::uint32_t> tid = 0;
 				threads.emplace_back([&, t]() {
+					tid = gettid();
 					for (std::size_t i = t; i < input_data.size(); i += num_threads) {
 						mapped_data[i] = map_func(input_data[i]);
 					}
 				});
+				while (tid.load() == 0) {
+					std::this_thread::yield();
+				}
+				MapReduce::osprey_ids[tid.load()] = thread_counter++;
 			}
 
 			for (auto& thread : threads) {
@@ -33,5 +43,15 @@ namespace osprey::lib {
 				result = reduce_func(result, mapped_data[i]);
 			}
 		}
+
+	protected:
+		static std::uint32_t getoid(std::uint32_t tid) {
+			return MapReduce::osprey_ids[tid];
+		}
+
+	private:
+		inline static std::atomic<std::uint32_t> thread_counter = 1;
+		static std::unordered_map<std::uint32_t, std::uint32_t> osprey_ids;
 	};
 }
+#endif

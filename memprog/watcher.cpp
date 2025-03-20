@@ -43,7 +43,8 @@ namespace osprey::memprog {
 	PageFaultWatcher::PageFaultWatcher() : exit_(false) {
 	}
 
-	void PageFaultWatcher::set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory
+	void
+	PageFaultWatcher::set_handler_factory(std::function<std::unique_ptr<AccessHandler>(std::uint32_t)> handler_factory
 	) {
 		this->handler_factory_ = handler_factory;
 	}
@@ -56,7 +57,7 @@ namespace osprey::memprog {
 		return this->exit_.load();
 	}
 
-	std::unique_ptr<AccessHandler>& PageFaultWatcher::get_handler(int tid) {
+	std::unique_ptr<AccessHandler>& PageFaultWatcher::get_handler(std::uint32_t tid) {
 		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>>::iterator handler_it =
 			this->handlers_.find(tid);
 		if (handler_it == this->handlers_.end()) {
@@ -65,8 +66,8 @@ namespace osprey::memprog {
 		return handler_it->second;
 	}
 
-	std::unique_ptr<AccessHandler> PageFaultWatcher::create_handler(int tid) {
-		return this->handler_factory_(tid, lib::memprog_fd);
+	std::unique_ptr<AccessHandler> PageFaultWatcher::create_handler(std::uint32_t tid) {
+		return this->handler_factory_(tid);
 	}
 
 	static std::unique_ptr<PageFaultWatcher> create_watcher() {

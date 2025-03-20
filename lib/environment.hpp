@@ -27,7 +27,6 @@
 #include <string>
 
 namespace osprey::lib {
-	static constexpr const int memprog_fd = 161;
 	static constexpr const int parent_comm_fd = 162;
 
 	enum class Mode : std::uint8_t {

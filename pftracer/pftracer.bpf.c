@@ -51,10 +51,10 @@ static __always_inline long get_flags() {
 SEC("tp/exceptions/page_fault_user")
 
 int handle_tp(struct trace_event_raw_x86_exceptions* ctx) {
-	int pid_tgid = bpf_get_current_pid_tgid();
+	long unsigned int pid_tgid = bpf_get_current_pid_tgid();
 	long unsigned int* page_address;
 
-	if ((pid_tgid >> 32) != target_pid)
+	if (((int) (pid_tgid >> 32)) != target_pid)
 		return 0;
 	if (ctx->address < page_address_start || ctx->address > page_address_end)
 		return 0;

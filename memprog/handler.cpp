@@ -30,6 +30,8 @@
 #include <system_error>
 #include <thread>
 
+#include "lib/mapreduce.hpp"
+
 namespace osprey::memprog {
 	NoOpSinkHandler::NoOpSinkHandler() {
 	}
@@ -60,8 +62,8 @@ namespace osprey::memprog {
 		this->next->finish();
 	}
 
-	OutputAccessHandler::OutputAccessHandler(int output_fd, std::unique_ptr<AccessHandler> next_handler)
-		: fd(output_fd), next(std::move(next_handler)), page_address_ipqueue(fd), writing(false) {
+	OutputAccessHandler::OutputAccessHandler(std::uint32_t tid, std::unique_ptr<AccessHandler> next_handler)
+		: tid(tid), next(std::move(next_handler)), page_address_ipqueue(MapReduce::getoid(tid)), writing(false) {
 	}
 
 	void OutputAccessHandler::handle_access(util::PageAddress page_access) {
@@ -87,7 +89,6 @@ namespace osprey::memprog {
 		this->page_address_ipqueue.deconstruct();
 
 		std::cerr << "Finished emptying buffer in OutputAccessHandler" << std::endl;
-		close(this->fd);
 		this->next->finish();
 	}
 

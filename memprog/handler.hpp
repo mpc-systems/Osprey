@@ -26,12 +26,13 @@
 #include <queue>
 #include <string>
 
+#include "lib/mapreduce.hpp"
 #include "util/address.hpp"
 #include "util/fixedvector.hpp"
 #include "util/interprocessqueue.hpp"
 
 namespace osprey::memprog {
-	class AccessHandler {
+	class AccessHandler : public lib::MapReduce {
 	public:
 		virtual ~AccessHandler() {
 		}
@@ -69,17 +70,17 @@ namespace osprey::memprog {
 
 	class OutputAccessHandler final : public AccessHandler {
 	public:
-		OutputAccessHandler(int output_fd, std::unique_ptr<AccessHandler> next_handler);
+		OutputAccessHandler(std::uint32_t tid, std::unique_ptr<AccessHandler> next_handler);
 
 		void handle_access(util::PageAddress page_address) override;
 		void finish() override;
 		bool paused() override;
 
 	private:
-		int fd;
+		std::uint32_t tid;
 		std::unique_ptr<AccessHandler> next;
 
-		util::InterProcessQueue<util::PageAddress> page_address_ipqueue;
+		util::InterProcessQueue<util::PageAddress, true> page_address_ipqueue;
 		std::atomic<bool> writing;
 	};
 

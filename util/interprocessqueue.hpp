@@ -9,15 +9,18 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <thread>
 
 namespace osprey::util {
-	constexpr std::string QUEUE_NAME = "/shared_queue";
+	static const std::string QUEUE_NAME_BASE = (std::getenv("OSPREY_TRACE_FILEBASE") != nullptr)
+												   ? std::string(std::getenv("OSPREY_TRACE_FILEBASE"))
+												   : "osprey_queue";
 
-	template <typename T, size_t QUEUE_SIZE = 1024 * 1024>
+	template <typename T, bool producer, size_t QUEUE_SIZE = 1024 * 1024>
 	class InterProcessQueue {
 	private:
 		struct QueueData {
@@ -31,9 +34,7 @@ namespace osprey::util {
 		int fd;
 		QueueData* queue_data;
 		bool is_shm;
-
-		// shm only
-		const std::string shm_name = QUEUE_NAME + "_shm";
+		std::string file_name;
 
 		// reg file only
 		std::atomic<bool> flushing = false;
@@ -100,13 +101,13 @@ namespace osprey::util {
 		}
 
 	public:
-		InterProcessQueue(int fd) : fd(fd) {
-			shm_unlink(shm_name.c_str());
-
-			int flags = fcntl(fd, F_GETFL);
-			is_shm = (flags & O_ACCMODE) == O_RDWR;
+		InterProcessQueue(std::uint32_t oid) {
+			is_shm = (std::getenv("OSPREY_TRACE_FILEBASE") == nullptr);
 
 			if (is_shm) {
+				file_name = "/" + QUEUE_NAME_BASE + "_shm_" + std::to_string(oid);
+				shm_unlink(file_name.c_str());
+				fd = shm_open(file_name.c_str(), O_CREAT | O_RDWR, 0666);
 				ftruncate(fd, sizeof(QueueData));
 				queue_data =
 					static_cast<QueueData*>(mmap(0, sizeof(QueueData), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
@@ -114,12 +115,15 @@ namespace osprey::util {
 				queue_data->tail = 0;
 				queue_data->size.store(0);
 			} else {
+				file_name = QUEUE_NAME_BASE + "_file_" + std::to_string(oid);
+				fd = open(file_name.c_str(), O_CREAT | O_RDWR, 0666);
+				std::cerr << "fd: " << fd << std::endl;
 				queue_data = new QueueData();
 				queue_data->head = 0;
 				queue_data->tail = 0;
 				queue_data->size.store(0);
 
-				if ((flags & O_ACCMODE) == O_RDONLY) {
+				if constexpr (!producer) {
 					if (!loading.exchange(true)) {
 						std::thread([this] {
 							load_file_buffer();
@@ -137,10 +141,11 @@ namespace osprey::util {
 			flush_file_buffer();
 			if (is_shm) {
 				munmap(queue_data, sizeof(QueueData));
-				shm_unlink(shm_name.c_str());
+				shm_unlink(file_name.c_str());
 			} else {
 				delete queue_data;
 			}
+			close(fd);
 		}
 
 		void push(const T& value) {

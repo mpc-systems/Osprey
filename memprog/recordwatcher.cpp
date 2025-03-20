@@ -157,20 +157,20 @@ namespace osprey::memprog {
 				case lib::TracingAlgorithm::Unset:
 					return;
 				case lib::TracingAlgorithm::Microset:
-					this->set_handler_factory([](std::uint32_t tid, int fd) {
+					this->set_handler_factory([](std::uint32_t tid) {
 						std::unique_ptr<AccessHandler> no_op_handler = std::make_unique<NoOpSinkHandler>();
 						std::unique_ptr<AccessHandler> output_handler =
-							std::make_unique<OutputAccessHandler>(fd, std::move(no_op_handler));
+							std::make_unique<OutputAccessHandler>(tid, std::move(no_op_handler));
 						return std::make_unique<MicrosetTracer>(
 							-1, lib::Environment::get().get_window_size(), std::move(output_handler)
 						);
 					});
 					break;
 				case lib::TracingAlgorithm::FIFO:
-					this->set_handler_factory([](std::uint32_t tid, int fd) {
+					this->set_handler_factory([](std::uint32_t tid) {
 						std::unique_ptr<AccessHandler> no_op_handler = std::make_unique<NoOpSinkHandler>();
 						std::unique_ptr<AccessHandler> output_handler =
-							std::make_unique<OutputAccessHandler>(fd, std::move(no_op_handler));
+							std::make_unique<OutputAccessHandler>(tid, std::move(no_op_handler));
 						return std::make_unique<FIFOTracer>(
 							-1, lib::Environment::get().get_window_size(), std::move(output_handler)
 						);

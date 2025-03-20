@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <functional>
 
+#include "lib/mapreduce.hpp"
 #include "memprog/handler.hpp"
 #include "util/spscqueue.hpp"
 #include "util/streamstats.hpp"
@@ -35,7 +36,7 @@ namespace osprey::memprog {
 		UFFD = 2
 	};
 
-	class PageFaultWatcher {
+	class PageFaultWatcher : public lib::MapReduce {
 	public:
 		PageFaultWatcher();
 
@@ -51,19 +52,19 @@ namespace osprey::memprog {
 			std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source
 		) = 0;
 
-		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory);
+		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(std::uint32_t)> handler_factory);
 		void exit();
 		bool exited() const;
 
 	protected:
-		std::unique_ptr<AccessHandler>& get_handler(int tid);
+		std::unique_ptr<AccessHandler>& get_handler(std::uint32_t tid);
 		std::thread watcher_thread;
 
 	private:
-		std::unique_ptr<AccessHandler> create_handler(int tid);
+		std::unique_ptr<AccessHandler> create_handler(std::uint32_t tid);
 
 		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>> handlers_;
-		std::function<std::unique_ptr<AccessHandler>(int, int)> handler_factory_;
+		std::function<std::unique_ptr<AccessHandler>(std::uint32_t)> handler_factory_;
 		std::atomic<bool> exit_;
 	};
 

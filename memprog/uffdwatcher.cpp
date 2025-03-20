@@ -197,29 +197,23 @@ namespace osprey::memprog {
 			case lib::ProgrammingAlgorithm::Unset:
 				return;
 			case lib::ProgrammingAlgorithm::WatchOnly: {
-				if (close(lib::memprog_fd) != 0) {
-					lib::osprey_fail_perror("close(memprog_fd)");
-				}
-				this->set_handler_factory([](int, int) {
+				this->set_handler_factory([](std::uint32_t) {
 					return std::make_unique<memprog::NoOpSinkHandler>();
 				});
 				break;
 			}
 			case lib::ProgrammingAlgorithm::WatchDebug: {
-				if (close(lib::memprog_fd) != 0) {
-					lib::osprey_fail_perror("close(memprog_fd)");
-				}
-				this->set_handler_factory([](int, int) {
+				this->set_handler_factory([](std::uint32_t) {
 					std::unique_ptr<AccessHandler> no_op_handler = std::make_unique<memprog::NoOpSinkHandler>();
 					return std::make_unique<memprog::DebugAccessHandler>("Page Fault", std::move(no_op_handler));
 				});
 				break;
 			}
 			case lib::ProgrammingAlgorithm::Buffered3PO: {
-				this->set_handler_factory([this](int tid, int fd) {
+				this->set_handler_factory([this](std::uint32_t tid) {
 					const lib::Environment& env = lib::Environment::get();
 					return std::make_unique<memprog::Buffered3POProgrammer>(
-						-1, tid, fd, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
+						-1, tid, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
 						env.get_batch_size(),
 						[this]() {
 							this->pause_watching();

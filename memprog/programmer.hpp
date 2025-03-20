@@ -90,7 +90,7 @@ namespace osprey::memprog {
 	class Buffered3POProgrammer : public MemoryProgrammer {
 	public:
 		Buffered3POProgrammer(
-			pid_t target_pid, std::uint32_t tid, int trace_fd, std::size_t mem_limit_low, std::size_t mem_limit_high,
+			pid_t target_pid, std::uint32_t tid, std::size_t mem_limit_low, std::size_t mem_limit_high,
 			std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::function<void()> pause_watching,
 			std::function<void()> unpause_watching
 		);
@@ -129,7 +129,7 @@ namespace osprey::memprog {
 		std::size_t prev_rss_kb;
 		std::size_t prev_rss_kb_swapout;
 
-		util::InterProcessQueue<util::PageAddress> page_address_ipqueue;
+		util::InterProcessQueue<util::PageAddress, false> page_address_ipqueue;
 
 		inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() {
 			return this->swapin_page_sets[0];
