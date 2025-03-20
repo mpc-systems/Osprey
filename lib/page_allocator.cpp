@@ -55,7 +55,7 @@ namespace osprey::lib {
 
 	class PageAllocator {
 	public:
-		PageAllocator(): next_page_to_allocate(content_oblivious_memory_region_base) {
+		PageAllocator() : next_page_to_allocate(content_oblivious_memory_region_base) {
 		}
 
 		virtual ~PageAllocator() {
@@ -166,9 +166,8 @@ namespace osprey::lib {
 				osprey_fail_perror("open");
 			}
 			void* rv = mmap(
-				reinterpret_cast<void*>(content_oblivious_memory_region_base),
-				content_oblivious_memory_region_size, PROT_READ | PROT_WRITE,
-				MAP_SHARED | MAP_FIXED_NOREPLACE | MAP_NORESERVE, this->aliased_segment_fd, 0
+				reinterpret_cast<void*>(content_oblivious_memory_region_base), content_oblivious_memory_region_size,
+				PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED_NOREPLACE | MAP_NORESERVE, this->aliased_segment_fd, 0
 			);
 			if (rv == MAP_FAILED) {
 				osprey_fail_perror("mmap");
