@@ -215,6 +215,11 @@ namespace osprey::lib {
 
 	void content_oblivious_record_access(std::pair<std::uint64_t, util::PageAddress> page_address) {
 		std::uint32_t tid = gettid();
+		if (static_cast<uintptr_t>(page_address.second) < lib::content_oblivious_memory_region_base ||
+			static_cast<uintptr_t>(page_address.second) >
+				lib::content_oblivious_memory_region_base + lib::content_oblivious_memory_region_size) {
+			return;
+		}
 		memprog::access_page(tid, page_address, memprog::PageAccessSource::RECORD);
 	}
 }

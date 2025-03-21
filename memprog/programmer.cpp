@@ -637,7 +637,8 @@ namespace osprey::memprog {
 	}
 
 	void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) {
-		if (this->prefault_page_set().first.is_invalid_page_address()) {
+		if (this->prefault_page_set().first.is_invalid_page_address() &&
+			!this->prefault_page_set().first.is_skipped_page_address()) {
 			return;
 		}
 		util::PageAddress page_access = any_cast<util::PageAddress>(args.at("page_access"));
@@ -710,7 +711,8 @@ namespace osprey::memprog {
 		// std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
 		//           << this->key_page_address << std::dec << " write " << page_access.is_write_page_address()
 		//           << " when swapout buffer size is "
-		//           << this->swapout_read_page_buffer.size() + this->swapout_write_page_buffer.size() << std::endl;
+		//           << this->swapout_read_page_buffer.size() + this->swapout_write_page_buffer.size() << " at tid " <<
+		//           this->tid << std::endl;
 
 		this->check_future_key_page_address(page_access);
 

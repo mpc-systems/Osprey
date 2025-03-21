@@ -59,11 +59,11 @@ namespace osprey::memprog {
 	protected:
 		std::unique_ptr<AccessHandler>& get_handler(std::uint32_t tid);
 		std::thread watcher_thread;
+		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>> handlers_;
 
 	private:
 		std::unique_ptr<AccessHandler> create_handler(std::uint32_t tid);
 
-		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>> handlers_;
 		std::function<std::unique_ptr<AccessHandler>(std::uint32_t)> handler_factory_;
 		std::atomic<bool> exit_;
 	};

@@ -149,8 +149,23 @@ namespace osprey::memprog {
 			if (msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_WRITE) {
 				page_address.mark_write_page_address();
 			}
-			this->get_handler(ptid)->handle_access(page_address);
+			Buffered3POProgrammer* p = dynamic_cast<Buffered3POProgrammer*>(this->get_handler(ptid).get());
+			p->handle_access(page_address);
 			this->page_fault_latencies.finish_event();
+
+			bool all_unmapped;
+			do {
+				all_unmapped = true;
+				for (std::pair<const std::uint32_t, std::unique_ptr<AccessHandler>>& handler : this->handlers_) {
+					Buffered3POProgrammer* programmer = dynamic_cast<Buffered3POProgrammer*>(handler.second.get());
+					programmer->clean_pages(programmer->get_key_page_address(), lib::page_size);
+					if (programmer->is_mapped(programmer->get_key_page_address()) ||
+						programmer->get_key_page_address() == page_address) {
+						programmer->handle_access(programmer->get_key_page_address());
+						all_unmapped = false;
+					}
+				}
+			} while (!all_unmapped);
 
 			if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {
 				struct uffdio_continue continue_info;
@@ -164,7 +179,7 @@ namespace osprey::memprog {
 						/* Process exited. */
 						return true;
 					} else {
-						throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
+						// throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
 					}
 				}
 				this->continue_uffd_latencies.finish_event();
@@ -180,7 +195,7 @@ namespace osprey::memprog {
 						/* Process exited. */
 						return true;
 					} else {
-						throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
+						// throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
 					}
 				}
 				this->zeropage_uffd_latencies.finish_event();
