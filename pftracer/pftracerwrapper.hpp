@@ -37,6 +37,8 @@ namespace osprey::pftracer {
 			static_cast<std::uint32_t>(addr_data[2]), {addr_data[0], util::PageAddress(addr_data[1])},
 			memprog::PageAccessSource::EBPF
 		);
+		std::cerr << "Thread " << static_cast<std::uint32_t>(addr_data[2]) << " accessed page 0x" << std::hex
+				  << addr_data[1] << std::dec << " at " << addr_data[0] << std::endl;
 		return 0;
 	}
 

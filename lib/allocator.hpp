@@ -79,7 +79,8 @@ namespace osprey::lib {
 
 	class BaseAllocator {
 	public:
-		BaseAllocator(std::uint32_t tid) : tid(tid) {
+		BaseAllocator() : tid(static_cast<std::uint32_t>(gettid())) {
+			std::cerr << "BaseAllocator::BaseAllocator() tid: " << tid << std::endl;
 		}
 
 		virtual void* allocate_object(ObjectSize object_size) = 0;
@@ -94,7 +95,7 @@ namespace osprey::lib {
 
 	class SlabAllocator : public BaseAllocator {
 	public:
-		SlabAllocator(std::uint32_t tid) : BaseAllocator(tid), actual_bytes_needed(0), num_slab_pages_allocated(0) {
+		SlabAllocator() : BaseAllocator(), actual_bytes_needed(0), num_slab_pages_allocated(0) {
 		}
 
 		void* allocate_object(ObjectSize object_size) override;

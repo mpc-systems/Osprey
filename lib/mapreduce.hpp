@@ -18,7 +18,11 @@ namespace osprey::lib {
 			for (std::size_t t = 0; t < num_threads; ++t) {
 				std::atomic<std::uint32_t> tid = 0;
 				threads.emplace_back([&, t]() {
+					std::uint32_t oid = thread_counter.load();
 					tid = gettid();
+					// while (oid == 2) {
+					// 	std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+					// }
 					for (std::size_t i = t; i < input_data.size(); i += num_threads) {
 						mapped_data[i] = map_func(input_data[i]);
 					}

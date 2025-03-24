@@ -122,83 +122,99 @@ namespace osprey::memprog {
 		}
 
 	private:
-		bool handle_pending_faults() {
+		bool handle_pending_faults(std::size_t batch_size = 8) {
 			this->total_uffd_latencies.start_event();
 
-			struct uffd_msg msg;
-			ssize_t read_size = read(this->fault_fd, &msg, sizeof(msg));
+			struct uffd_msg msgs[batch_size];
+			ssize_t read_size = read(this->fault_fd, msgs, sizeof(msgs));
 			if (read_size == 0) {
 				std::cerr << "EOF on userfaultfd fd" << std::endl;
 				return true;
 			} else if (read_size == -1) {
 				throw std::system_error(errno, std::generic_category(), "read");
-			} else if (read_size % sizeof(msg) != 0) {
+			} else if (read_size % sizeof(msgs[0]) != 0) {
 				throw std::runtime_error("Unexpected length of read from userfaultfd fd: " + std::to_string(read_size));
 			}
 
-			std::uint32_t ptid = msg.arg.pagefault.feat.ptid;
+			for (std::size_t i = 0; i < read_size / sizeof(msgs[0]); i++) {
+				struct uffd_msg& msg = msgs[i];
+				std::uint32_t ptid = msg.arg.pagefault.feat.ptid;
 
-			if (msg.event != UFFD_EVENT_PAGEFAULT) {
-				throw std::runtime_error(
-					"Unexpected userfaultfd event type: " + std::to_string(static_cast<int>(msg.event))
-				);
-			}
-
-			this->page_fault_latencies.start_event();
-			util::PageAddress page_address(msg.arg.pagefault.address);
-			if (msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_WRITE) {
-				page_address.mark_write_page_address();
-			}
-			Buffered3POProgrammer* p = dynamic_cast<Buffered3POProgrammer*>(this->get_handler(ptid).get());
-			p->handle_access(page_address);
-			this->page_fault_latencies.finish_event();
-
-			bool all_unmapped;
-			do {
-				all_unmapped = true;
-				for (std::pair<const std::uint32_t, std::unique_ptr<AccessHandler>>& handler : this->handlers_) {
-					Buffered3POProgrammer* programmer = dynamic_cast<Buffered3POProgrammer*>(handler.second.get());
-					programmer->clean_pages(programmer->get_key_page_address(), lib::page_size);
-					if (programmer->is_mapped(programmer->get_key_page_address()) ||
-						programmer->get_key_page_address() == page_address) {
-						programmer->handle_access(programmer->get_key_page_address());
-						all_unmapped = false;
-					}
+				if (msg.event != UFFD_EVENT_PAGEFAULT) {
+					throw std::runtime_error(
+						"Unexpected userfaultfd event type: " + std::to_string(static_cast<int>(msg.event))
+					);
 				}
-			} while (!all_unmapped);
 
-			if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {
-				struct uffdio_continue continue_info;
-				continue_info.range.start = msg.arg.pagefault.address;
-				continue_info.range.len = osprey::lib::page_size;
-				continue_info.mode = 0;
-
-				this->continue_uffd_latencies.start_event();
-				if (ioctl(this->fault_fd, UFFDIO_CONTINUE, &continue_info) == -1) {
-					if (errno == ESRCH) {
-						/* Process exited. */
-						return true;
-					} else {
-						// throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
-					}
+				this->page_fault_latencies.start_event();
+				util::PageAddress page_address(msg.arg.pagefault.address);
+				if (msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_WRITE) {
+					page_address.mark_write_page_address();
 				}
-				this->continue_uffd_latencies.finish_event();
-			} else {
-				struct uffdio_zeropage zeropage_info;
-				zeropage_info.range.start = msg.arg.pagefault.address;
-				zeropage_info.range.len = lib::page_size;
-				zeropage_info.mode = 0;
+				Buffered3POProgrammer* p = dynamic_cast<Buffered3POProgrammer*>(this->get_handler(ptid).get());
+				p->handle_access(page_address);
+				this->page_fault_latencies.finish_event();
 
-				this->zeropage_uffd_latencies.start_event();
-				if (ioctl(this->fault_fd, UFFDIO_ZEROPAGE, &zeropage_info) == -1) {
-					if (errno == ESRCH) {
-						/* Process exited. */
-						return true;
-					} else {
-						// throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
+				bool all_unmapped;
+				do {
+					all_unmapped = true;
+					for (std::pair<const std::uint32_t, std::unique_ptr<AccessHandler>>& handler : this->handlers_) {
+						Buffered3POProgrammer* programmer = dynamic_cast<Buffered3POProgrammer*>(handler.second.get());
+						util::PageAddress prog_key_page_address = programmer->get_key_page_address();
+						programmer->clean_pages(prog_key_page_address, lib::page_size);
+						mprotect(
+							reinterpret_cast<void*>(static_cast<std::uintptr_t>(prog_key_page_address)), lib::page_size,
+							PROT_NONE
+						);
+						mprotect(
+							reinterpret_cast<void*>(static_cast<std::uintptr_t>(prog_key_page_address)), lib::page_size,
+							PROT_READ | PROT_WRITE
+						);
+						if ((programmer->is_mapped(prog_key_page_address, lib::page_size)[0] & 1) ||
+							prog_key_page_address == page_address) {
+							std::cerr << "Key page address is still mapped: 0x" << std::hex << prog_key_page_address
+									  << std::dec << std::endl;
+							programmer->handle_access(prog_key_page_address);
+							all_unmapped = false;
+						}
 					}
+				} while (!all_unmapped);
+
+				if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {
+					struct uffdio_continue continue_info;
+					continue_info.range.start = msg.arg.pagefault.address;
+					continue_info.range.len = osprey::lib::page_size;
+					continue_info.mode = 0;
+
+					this->continue_uffd_latencies.start_event();
+					if (ioctl(this->fault_fd, UFFDIO_CONTINUE, &continue_info) == -1) {
+						if (errno == ESRCH) {
+							/* Process exited. */
+							return true;
+						} else {
+							std::cerr << "ioctl(UFFDIO_CONTINUE) failed: " << std::strerror(errno) << std::endl;
+							// throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
+						}
+					}
+					this->continue_uffd_latencies.finish_event();
+				} else {
+					struct uffdio_zeropage zeropage_info;
+					zeropage_info.range.start = msg.arg.pagefault.address;
+					zeropage_info.range.len = lib::page_size;
+					zeropage_info.mode = 0;
+
+					this->zeropage_uffd_latencies.start_event();
+					if (ioctl(this->fault_fd, UFFDIO_ZEROPAGE, &zeropage_info) == -1) {
+						if (errno == ESRCH) {
+							/* Process exited. */
+							return true;
+						} else {
+							std::cerr << "ioctl(UFFDIO_ZEROPAGE) failed: " << std::strerror(errno) << std::endl;
+							// throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
+						}
+					}
+					this->zeropage_uffd_latencies.finish_event();
 				}
-				this->zeropage_uffd_latencies.finish_event();
 			}
 
 			this->total_uffd_latencies.finish_event();

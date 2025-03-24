@@ -54,7 +54,7 @@ namespace osprey::memprog {
 	public:
 		MemoryProgrammer(pid_t target_pid);
 		virtual ~MemoryProgrammer();
-		bool is_mapped(std::uintptr_t address);
+		std::vector<unsigned char> is_mapped(std::uintptr_t page_address, std::size_t page_size);
 		void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
 	protected:
@@ -180,6 +180,7 @@ namespace osprey::memprog {
 		void set_programmer_state(std::size_t rss_kb);
 
 		std::pair<util::PageAddress, std::set<util::PageAddress>> get_unmap_page_address();
+		std::set<util::PageAddress> get_unmap_page_set(std::set<util::PageAddress>& page_set);
 		std::pair<util::PageAddress, std::set<util::PageAddress>> generate_page_set();
 		void update_swapin_page_sets(std::map<std::string, std::any> args);
 		std::size_t update_swapout_page_sets(std::map<std::string, std::any> args);

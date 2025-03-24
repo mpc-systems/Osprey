@@ -126,6 +126,10 @@ namespace osprey::lib {
 			if (rv == MAP_FAILED) {
 				osprey_fail_perror("mmap");
 			}
+			madvise(
+				reinterpret_cast<void*>(content_oblivious_memory_region_base), content_oblivious_memory_region_size,
+				MADV_NOHUGEPAGE
+			);
 
 			assert(reinterpret_cast<std::uintptr_t>(rv) == content_oblivious_memory_region_base);
 		}
@@ -211,15 +215,5 @@ namespace osprey::lib {
 
 	void content_oblivious_page_drop(void* ptr, std::size_t num_pages) {
 		PageAllocator::drop_pages(ptr, num_pages);
-	}
-
-	void content_oblivious_record_access(std::pair<std::uint64_t, util::PageAddress> page_address) {
-		std::uint32_t tid = gettid();
-		if (static_cast<uintptr_t>(page_address.second) < lib::content_oblivious_memory_region_base ||
-			static_cast<uintptr_t>(page_address.second) >
-				lib::content_oblivious_memory_region_base + lib::content_oblivious_memory_region_size) {
-			return;
-		}
-		memprog::access_page(tid, page_address, memprog::PageAccessSource::RECORD);
 	}
 }
