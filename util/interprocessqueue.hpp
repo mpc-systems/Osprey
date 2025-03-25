@@ -105,9 +105,18 @@ namespace osprey::util {
 			is_shm = (std::getenv("OSPREY_TRACE_FILEBASE") == nullptr);
 
 			if (is_shm) {
+				int oflag = O_RDWR;
+				if constexpr (producer) {
+					oflag |= O_CREAT;
+				}
 				file_name = "/" + QUEUE_NAME_BASE + "_shm_" + std::to_string(oid);
 				shm_unlink(file_name.c_str());
-				fd = shm_open(file_name.c_str(), O_CREAT | O_RDWR, 0666);
+				while ((fd = shm_open(file_name.c_str(), oflag, 0666)) < 0) {
+					if (errno != ENOENT) {
+						throw std::system_error(errno, std::generic_category(), "shm_open");
+					}
+					std::this_thread::sleep_for(std::chrono::milliseconds(100));
+				}
 				ftruncate(fd, sizeof(QueueData));
 				queue_data =
 					static_cast<QueueData*>(mmap(0, sizeof(QueueData), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
@@ -132,6 +141,9 @@ namespace osprey::util {
 					}
 				}
 			}
+			std::cerr << "Setup queue " << file_name << " with fd " << fd << " and mapped address from 0x" << std::hex
+					  << reinterpret_cast<std::uintptr_t>(queue_data) << " to 0x"
+					  << reinterpret_cast<std::uintptr_t>(queue_data) + sizeof(QueueData) << std::dec << std::endl;
 		}
 
 		~InterProcessQueue() {

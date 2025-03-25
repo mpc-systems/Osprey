@@ -192,8 +192,8 @@ namespace osprey::memprog {
 							/* Process exited. */
 							return true;
 						} else {
-							std::cerr << "ioctl(UFFDIO_CONTINUE) failed: " << std::strerror(errno) << std::endl;
-							// throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
+							// std::cerr << "ioctl(UFFDIO_CONTINUE) failed: " << std::strerror(errno) << std::endl;
+							throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
 						}
 					}
 					this->continue_uffd_latencies.finish_event();
@@ -209,8 +209,8 @@ namespace osprey::memprog {
 							/* Process exited. */
 							return true;
 						} else {
-							std::cerr << "ioctl(UFFDIO_ZEROPAGE) failed: " << std::strerror(errno) << std::endl;
-							// throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
+							// std::cerr << "ioctl(UFFDIO_ZEROPAGE) failed: " << std::strerror(errno) << std::endl;
+							throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
 						}
 					}
 					this->zeropage_uffd_latencies.finish_event();

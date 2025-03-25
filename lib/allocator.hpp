@@ -80,7 +80,6 @@ namespace osprey::lib {
 	class BaseAllocator {
 	public:
 		BaseAllocator() : tid(static_cast<std::uint32_t>(gettid())) {
-			std::cerr << "BaseAllocator::BaseAllocator() tid: " << tid << std::endl;
 		}
 
 		virtual void* allocate_object(ObjectSize object_size) = 0;
