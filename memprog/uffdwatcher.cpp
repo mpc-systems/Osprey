@@ -161,17 +161,7 @@ namespace osprey::memprog {
 					for (std::pair<const std::uint32_t, std::unique_ptr<AccessHandler>>& handler : this->handlers_) {
 						Buffered3POProgrammer* programmer = dynamic_cast<Buffered3POProgrammer*>(handler.second.get());
 						util::PageAddress prog_key_page_address = programmer->get_key_page_address();
-						programmer->clean_pages(prog_key_page_address, lib::page_size);
-						mprotect(
-							reinterpret_cast<void*>(static_cast<std::uintptr_t>(prog_key_page_address)), lib::page_size,
-							PROT_NONE
-						);
-						mprotect(
-							reinterpret_cast<void*>(static_cast<std::uintptr_t>(prog_key_page_address)), lib::page_size,
-							PROT_READ | PROT_WRITE
-						);
-						if ((programmer->is_mapped(prog_key_page_address, lib::page_size)[0] & 1) ||
-							prog_key_page_address == page_address) {
+						if (prog_key_page_address == page_address) {
 							std::cerr << "Key page address is still mapped: 0x" << std::hex << prog_key_page_address
 									  << std::dec << std::endl;
 							programmer->handle_access(prog_key_page_address);

@@ -54,17 +54,13 @@ namespace osprey::memprog {
 	public:
 		MemoryProgrammer(pid_t target_pid);
 		virtual ~MemoryProgrammer();
-		std::vector<unsigned char> is_mapped(std::uintptr_t page_address, std::size_t page_size);
 		void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
 	protected:
-		void get_mapped_page_set(std::set<util::PageAddress>& page_set) const;
-
 		void prefetch_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 		void prefault_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size, bool write = false);
 		void reclaim_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
-		util::DisjointLatencyStreamStats is_mapped_latencies;
 		util::DisjointLatencyStreamStats clean_latencies;
 		util::DisjointLatencyStreamStats reclaim_latencies;
 		util::DisjointLatencyStreamStats prefetch_latencies;
