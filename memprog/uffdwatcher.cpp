@@ -27,8 +27,8 @@ namespace osprey::memprog {
 	public:
 		UFFDWatcher(const std::string& label = "")
 			: PageFaultWatcher(), fault_fd(syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK)),
-			  page_fault_latencies(label + "Page Fault", true), continue_uffd_latencies(label + "Continue-UFFD", true),
-			  zeropage_uffd_latencies(label + "ZeroPage-UFFD", true), total_uffd_latencies(label + "Total UFFD", true) {
+			  page_fault_latencies(label + "Page Fault", true), mprot_uffd_latencies(label + "MPROT-UFFD", true),
+			  total_uffd_latencies(label + "Total UFFD", true) {
 			if (this->fault_fd == -1) {
 				throw std::system_error(errno, std::generic_category(), "syscall(SYS_userfaultfd)");
 			}
@@ -54,7 +54,7 @@ namespace osprey::memprog {
 			struct uffdio_register register_info;
 			register_info.range.start = reinterpret_cast<std::uintptr_t>(address);
 			register_info.range.len = length;
-			register_info.mode = UFFDIO_REGISTER_MODE_MISSING | UFFDIO_REGISTER_MODE_MINOR;
+			register_info.mode = UFFDIO_REGISTER_MODE_ACCESS;
 			if (ioctl(this->fault_fd, UFFDIO_REGISTER, &register_info) != 0) {
 				throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_REGISTER)");
 			}
@@ -180,40 +180,23 @@ namespace osprey::memprog {
 					}
 				} while (!all_unmapped);
 
-				if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_MINOR) != 0) {
-					struct uffdio_continue continue_info;
-					continue_info.range.start = msg.arg.pagefault.address;
-					continue_info.range.len = osprey::lib::page_size;
-					continue_info.mode = 0;
+				if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_ACCESS) != 0) {
+					struct uffdio_mprot mprot_info;
+					mprot_info.range.start = msg.arg.pagefault.address;
+					mprot_info.range.len = osprey::lib::page_size;
+					mprot_info.prot = PROT_READ | PROT_WRITE;
 
-					this->continue_uffd_latencies.start_event();
-					if (ioctl(this->fault_fd, UFFDIO_CONTINUE, &continue_info) == -1) {
+					this->mprot_uffd_latencies.start_event();
+					if (ioctl(this->fault_fd, UFFDIO_MPROT, &mprot_info) == -1) {
 						if (errno == ESRCH) {
 							/* Process exited. */
 							return true;
 						} else {
-							// std::cerr << "ioctl(UFFDIO_CONTINUE) failed: " << std::strerror(errno) << std::endl;
-							throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_CONTINUE)");
+							// std::cerr << "ioctl(UFFDIO_MPROT) failed: " << std::strerror(errno) << std::endl;
+							throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_MPROT)");
 						}
 					}
-					this->continue_uffd_latencies.finish_event();
-				} else {
-					struct uffdio_zeropage zeropage_info;
-					zeropage_info.range.start = msg.arg.pagefault.address;
-					zeropage_info.range.len = lib::page_size;
-					zeropage_info.mode = 0;
-
-					this->zeropage_uffd_latencies.start_event();
-					if (ioctl(this->fault_fd, UFFDIO_ZEROPAGE, &zeropage_info) == -1) {
-						if (errno == ESRCH) {
-							/* Process exited. */
-							return true;
-						} else {
-							// std::cerr << "ioctl(UFFDIO_ZEROPAGE) failed: " << std::strerror(errno) << std::endl;
-							throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_ZEROPAGE)");
-						}
-					}
-					this->zeropage_uffd_latencies.finish_event();
+					this->mprot_uffd_latencies.finish_event();
 				}
 			}
 
@@ -266,8 +249,7 @@ namespace osprey::memprog {
 
 		util::DisjointLatencyStreamStats page_fault_latencies;
 		util::DisjointLatencyStreamStats total_uffd_latencies;
-		util::DisjointLatencyStreamStats continue_uffd_latencies;
-		util::DisjointLatencyStreamStats zeropage_uffd_latencies;
+		util::DisjointLatencyStreamStats mprot_uffd_latencies;
 	};
 
 	std::unique_ptr<PageFaultWatcher> create_uffd_watcher() {
