@@ -149,8 +149,9 @@ namespace osprey::memprog {
 	}
 
 	void MemoryProgrammer::clean_pages(std::uintptr_t page_address, std::size_t page_size) {
-		std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size << std::dec
-				  << std::endl;
+		// std::cerr << "Cleaning from 0x" << std::hex << page_address << " to 0x" << page_address + page_size <<
+		// std::dec
+		// 		  << std::endl;
 		this->madv_pageout_latencies.start_event();
 
 		if (page_address == 0) {
@@ -166,8 +167,8 @@ namespace osprey::memprog {
 	}
 
 	void MemoryProgrammer::prefetch_pages(std::uintptr_t page_address, std::size_t page_size) {
-		std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
-				  << std::dec << std::endl;
+		// std::cerr << "Prefetching from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+		// 		  << std::dec << std::endl;
 		this->madv_willneed_latencies.start_event();
 
 		if (page_address == 0) {
@@ -183,8 +184,8 @@ namespace osprey::memprog {
 	}
 
 	void MemoryProgrammer::prefault_pages(std::uintptr_t page_address, std::size_t page_size, bool write) {
-		std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
-				  << std::dec << " as write " << write << std::endl;
+		// std::cerr << "Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+		// 		  << std::dec << " as write " << write << std::endl;
 		this->madv_populate_latencies.start_event();
 
 		if (page_address == 0) {
@@ -202,8 +203,8 @@ namespace osprey::memprog {
 	}
 
 	void MemoryProgrammer::reclaim_pages(std::uintptr_t page_address, std::size_t page_size) {
-		std::cerr << "Reclaiming from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
-				  << std::dec << std::endl;
+		// std::cerr << "Reclaiming from 0x" << std::hex << page_address << " to 0x" << page_address + page_size
+		// 		  << std::dec << std::endl;
 		this->madv_reclaim_latencies.start_event();
 
 		if (page_address == 0) {
@@ -476,9 +477,7 @@ namespace osprey::memprog {
 				continue;
 			}
 
-			std::cerr << "Clean pages in get_unmap_page_address" << std::endl;
 			this->clean_pages(page_address, lib::page_size);
-			this->reclaim_pages(page_address, lib::page_size);
 		} while (page_address.is_invalid_page_address() || (this->is_mapped(page_address, lib::page_size)[0] & 1));
 
 	out:
@@ -720,11 +719,11 @@ namespace osprey::memprog {
 	}
 
 	void Buffered3POProgrammer::handle_access(util::PageAddress page_access) {
-		std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
-				  << this->key_page_address << std::dec << " write " << page_access.is_write_page_address()
-				  << " when swapout buffer size is "
-				  << this->swapout_read_page_buffer.size() + this->swapout_write_page_buffer.size() << " at tid "
-				  << this->tid << std::endl;
+		// std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
+		// 		  << this->key_page_address << std::dec << " write " << page_access.is_write_page_address()
+		// 		  << " when swapout buffer size is "
+		// 		  << this->swapout_read_page_buffer.size() + this->swapout_write_page_buffer.size() << " at tid "
+		// 		  << this->tid << std::endl;
 
 		this->check_future_key_page_address(page_access);
 
@@ -735,8 +734,6 @@ namespace osprey::memprog {
 		if (this->key_page_address.is_initial_page_address() || this->key_page_address == page_access) {
 			std::size_t rss_kb_swapout = 0;
 			do {
-				std::cerr << "Again>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>"
-						  << std::endl;
 				this->update_page_set_latencies.start_event();
 				this->update_swapin_page_sets({{"page_access", page_access}});
 				this->update_page_set_latencies.finish_event();
