@@ -26,13 +26,12 @@
 #include <queue>
 #include <string>
 
-#include "lib/mapreduce.hpp"
 #include "util/address.hpp"
 #include "util/fixedvector.hpp"
 #include "util/interprocessqueue.hpp"
 
 namespace osprey::memprog {
-	class AccessHandler : public lib::MapReduce {
+	class AccessHandler {
 	public:
 		virtual ~AccessHandler() {
 		}

@@ -24,7 +24,6 @@
 #include <cstdlib>
 #include <functional>
 
-#include "lib/mapreduce.hpp"
 #include "memprog/handler.hpp"
 #include "util/spscqueue.hpp"
 #include "util/streamstats.hpp"
@@ -36,7 +35,7 @@ namespace osprey::memprog {
 		UFFD = 2
 	};
 
-	class PageFaultWatcher : public lib::MapReduce {
+	class PageFaultWatcher {
 	public:
 		PageFaultWatcher();
 
@@ -58,7 +57,7 @@ namespace osprey::memprog {
 
 	protected:
 		std::unique_ptr<AccessHandler>& get_handler(std::uint32_t tid);
-		std::thread watcher_thread;
+		pthread_t watcher_thread;
 		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>> handlers_;
 
 	private:

@@ -30,7 +30,7 @@
 #include <system_error>
 #include <thread>
 
-#include "lib/mapreduce.hpp"
+#include "memprog/threadhook.hpp"
 
 namespace osprey::memprog {
 	NoOpSinkHandler::NoOpSinkHandler() {
@@ -63,7 +63,7 @@ namespace osprey::memprog {
 	}
 
 	OutputAccessHandler::OutputAccessHandler(std::uint32_t tid, std::unique_ptr<AccessHandler> next_handler)
-		: tid(tid), next(std::move(next_handler)), page_address_ipqueue(MapReduce::getoid(tid)), writing(false) {
+		: tid(tid), next(std::move(next_handler)), page_address_ipqueue(getoid(tid)), writing(false) {
 	}
 
 	void OutputAccessHandler::handle_access(util::PageAddress page_access) {

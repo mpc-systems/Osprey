@@ -10,6 +10,7 @@
 #include "lib/page.hpp"
 #include "lib/page_allocator.hpp"
 #include "memprog/handler.hpp"
+#include "memprog/threadhook.hpp"
 #include "memprog/tracer.hpp"
 #include "memprog/watcher.hpp"
 #include "pftracer/pftracerwrapper.hpp"
@@ -22,12 +23,16 @@ namespace osprey::memprog {
 	public:
 		RecordWatcher() : PageFaultWatcher() {
 			this->setup_watcher_thread();
-			this->watcher_thread = std::thread(std::bind(&RecordWatcher::handle_page_faults, this));
+			if (pthread_create_origin(
+					&(this->watcher_thread), nullptr, &RecordWatcher::thread_handle_page_faults, this
+				) != 0) {
+				throw std::system_error(errno, std::generic_category(), "watcher_thread_create");
+			}
 		}
 
 		virtual ~RecordWatcher() {
 			this->exit();
-			this->watcher_thread.join();
+			pthread_join(this->watcher_thread, nullptr);
 		}
 
 		void watch_range(void* address, std::size_t length) override {
@@ -105,6 +110,11 @@ namespace osprey::memprog {
 		}
 
 	private:
+		static void* thread_handle_page_faults(void* arg) {
+			static_cast<RecordWatcher*>(arg)->handle_page_faults();
+			return nullptr;
+		}
+
 		template <bool force>
 		std::size_t handle_pending_faults(
 			std::unique_ptr<AccessHandler>& handler, std::pair<RecordQueue, FaultQueue>& thread_page_accesses,

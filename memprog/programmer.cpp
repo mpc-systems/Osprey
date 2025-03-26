@@ -42,10 +42,10 @@
 #include <unordered_set>
 
 #include "lib/environment.hpp"
-#include "lib/mapreduce.hpp"
 #include "lib/page.hpp"
 #include "lib/page_allocator.hpp"
 #include "memprog/circbuffer.hpp"
+#include "memprog/threadhook.hpp"
 #include "memprog/watcher.hpp"
 #include "util/address.hpp"
 
@@ -264,7 +264,7 @@ namespace osprey::memprog {
 		  swapin_page_sets(3, {util::PageAddress::make_initial_page_address(), {}}),
 		  swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
 		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0),
-		  page_address_ipqueue(MapReduce::getoid(tid)) {
+		  page_address_ipqueue(getoid(tid)) {
 	}
 
 	Buffered3POProgrammer::~Buffered3POProgrammer() {

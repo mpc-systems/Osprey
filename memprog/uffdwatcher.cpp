@@ -16,6 +16,7 @@
 #include "lib/page_allocator.hpp"
 #include "memprog/handler.hpp"
 #include "memprog/programmer.hpp"
+#include "memprog/threadhook.hpp"
 #include "memprog/watcher.hpp"
 
 namespace osprey::memprog {
@@ -41,12 +42,17 @@ namespace osprey::memprog {
 				throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_API)");
 			}
 			this->setup_watcher_thread();
-			this->watcher_thread = std::thread(std::bind(&UFFDWatcher::handle_page_faults, this));
+			if (pthread_create_origin(
+					&(this->watcher_thread), nullptr, &UFFDWatcher::thread_handle_page_faults, this
+				) != 0) {
+				close(this->fault_fd);
+				throw std::system_error(errno, std::generic_category(), "watcher_thread_create");
+			}
 		}
 
 		virtual ~UFFDWatcher() {
 			this->exit();
-			this->watcher_thread.join();
+			pthread_join(this->watcher_thread, nullptr);
 			close(this->fault_fd);
 		}
 
@@ -122,6 +128,11 @@ namespace osprey::memprog {
 		}
 
 	private:
+		static void* thread_handle_page_faults(void* arg) {
+			static_cast<UFFDWatcher*>(arg)->handle_page_faults();
+			return nullptr;
+		}
+
 		bool handle_pending_faults(std::size_t batch_size = 8) {
 			this->total_uffd_latencies.start_event();
 

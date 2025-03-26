@@ -15,6 +15,8 @@
 #include <string>
 #include <thread>
 
+#include "memprog/threadhook.hpp"
+
 namespace osprey::util {
 	static const std::string QUEUE_NAME_BASE = (std::getenv("OSPREY_TRACE_FILEBASE") != nullptr)
 												   ? std::string(std::getenv("OSPREY_TRACE_FILEBASE"))
@@ -40,6 +42,16 @@ namespace osprey::util {
 		std::atomic<bool> flushing = false;
 		std::atomic<bool> loading = false;
 
+		static void* thread_flush_file_buffer(void* arg) {
+			static_cast<InterProcessQueue*>(arg)->flush_file_buffer();
+			return nullptr;
+		}
+
+		static void* thread_load_file_buffer(void* arg) {
+			static_cast<InterProcessQueue*>(arg)->load_file_buffer();
+			return nullptr;
+		}
+
 		void flush_file_buffer() {
 			if (!is_shm && queue_data->size.load() > 0) {
 				std::size_t total_bytes = queue_data->size.load() * sizeof(T);
@@ -64,6 +76,8 @@ namespace osprey::util {
 				queue_data->tail = 0;
 				queue_data->size.store(0);
 				queue_data->pause.store(false);
+
+				this->flushing = false;
 			}
 		}
 
@@ -97,6 +111,8 @@ namespace osprey::util {
 				queue_data->head = 0;
 				queue_data->size.store(read_bytes / sizeof(T));
 				queue_data->pause.store(false);
+
+				this->loading = false;
 			}
 		}
 
@@ -134,10 +150,11 @@ namespace osprey::util {
 
 				if constexpr (!producer) {
 					if (!loading.exchange(true)) {
-						std::thread([this] {
-							load_file_buffer();
-							loading = false;
-						}).detach();
+						pthread_t load_thread;
+						memprog::pthread_create_origin(
+							&load_thread, nullptr, &InterProcessQueue::thread_load_file_buffer, this
+						);
+						pthread_detach(load_thread);
 					}
 				}
 			}
@@ -179,10 +196,11 @@ namespace osprey::util {
 
 				if (this->size() == QUEUE_SIZE) {
 					if (!flushing.exchange(true)) {
-						std::thread([this] {
-							flush_file_buffer();
-							flushing = false;
-						}).detach();
+						pthread_t flush_thread;
+						memprog::pthread_create_origin(
+							&flush_thread, nullptr, &InterProcessQueue::thread_flush_file_buffer, this
+						);
+						pthread_detach(flush_thread);
 					}
 				}
 			}
@@ -208,10 +226,11 @@ namespace osprey::util {
 
 				if (queue_data->size.load() == 0) {
 					if (!loading.exchange(true)) {
-						std::thread([this] {
-							load_file_buffer();
-							loading = false;
-						}).detach();
+						pthread_t load_thread;
+						memprog::pthread_create_origin(
+							&load_thread, nullptr, &InterProcessQueue::thread_load_file_buffer, this
+						);
+						pthread_detach(load_thread);
 					}
 				}
 			}
