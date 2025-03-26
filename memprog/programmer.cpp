@@ -140,7 +140,9 @@ namespace osprey::memprog {
 		if (madvise(
 				reinterpret_cast<void*>(page_address), page_size, (write) ? MADV_POPULATE_WRITE : MADV_POPULATE_READ
 			) != 0) {
-			throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE)");
+			std::cerr << "Failed to madvise(0x" << std::hex << page_address << ", " << page_size << ", "
+					  << ((write) ? "MADV_POPULATE_WRITE" : "MADV_POPULATE_READ") << ")" << std::dec << std::endl;
+			// throw std::system_error(errno, std::generic_category(), "madvise(MADV_POPULATE)");
 		}
 		this->madv_populate_latencies.finish_event();
 		// std::cerr << "= Prefaulting from 0x" << std::hex << page_address << " to 0x" << page_address + page_size

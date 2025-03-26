@@ -18,13 +18,12 @@
 #include "memprog/threadhook.hpp"
 
 namespace osprey::util {
-	static const std::string QUEUE_NAME_BASE = (std::getenv("OSPREY_TRACE_FILEBASE") != nullptr)
-												   ? std::string(std::getenv("OSPREY_TRACE_FILEBASE"))
-												   : "osprey_queue";
 
 	template <typename T, bool producer, size_t QUEUE_SIZE = 1024 * 1024>
 	class InterProcessQueue {
 	private:
+		const std::string QUEUE_NAME_BASE = std::string(std::getenv("OSPREY_TRACE_FILEBASE"));
+
 		struct QueueData {
 			size_t head;
 			size_t tail;
@@ -118,15 +117,15 @@ namespace osprey::util {
 
 	public:
 		InterProcessQueue(std::uint32_t oid) {
-			is_shm = (std::getenv("OSPREY_TRACE_FILEBASE") == nullptr);
+			is_shm = (std::getenv("OSPREY_USE_SHM") != nullptr);
 
 			if (is_shm) {
 				int oflag = O_RDWR;
 				if constexpr (producer) {
 					oflag |= O_CREAT;
+					shm_unlink(file_name.c_str());
 				}
 				file_name = "/" + QUEUE_NAME_BASE + "_shm_" + std::to_string(oid);
-				shm_unlink(file_name.c_str());
 				while ((fd = shm_open(file_name.c_str(), oflag, 0666)) < 0) {
 					if (errno != ENOENT) {
 						throw std::system_error(errno, std::generic_category(), "shm_open");
