@@ -327,7 +327,8 @@ namespace osprey::memprog {
 		}
 	}
 
-	std::pair<util::PageAddress, std::set<util::PageAddress>> Buffered3POProgrammer::get_unmap_page_address() {
+	std::pair<util::PageAddress, std::set<util::PageAddress>>
+	Buffered3POProgrammer::get_unmap_page_address(const std::set<util::PageAddress>& generated_page_set) {
 		std::set<util::PageAddress> mapped_page_set;
 		util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
 
@@ -352,6 +353,12 @@ namespace osprey::memprog {
 			}
 
 			if (this->is_uncleaned_page_address(page_address)) {
+				page_address.mark_invalid_page_address();
+				continue;
+			}
+
+			if (generated_page_set.find(page_address) != generated_page_set.end() ||
+				mapped_page_set.find(page_address) != mapped_page_set.end()) {
 				page_address.mark_invalid_page_address();
 				continue;
 			}
@@ -397,8 +404,14 @@ namespace osprey::memprog {
 			page_set.insert(page_address);
 		}
 	out:
-		std::pair<util::PageAddress, std::set<util::PageAddress>> unmap_page_address = this->get_unmap_page_address();
+		std::pair<util::PageAddress, std::set<util::PageAddress>> unmap_page_address =
+			this->get_unmap_page_address(page_set);
 		page_set.insert(unmap_page_address.second.begin(), unmap_page_address.second.end());
+
+		if (page_set.find(unmap_page_address.first) != page_set.end()) {
+			throw std::runtime_error("Unmap page address shouldn't be in the page set");
+		}
+
 		return {
 			unmap_page_address.first.is_exiting_page_address() ? util::PageAddress::make_empty_page_address()
 															   : unmap_page_address.first,
@@ -429,6 +442,9 @@ namespace osprey::memprog {
 		}
 
 		this->key_page_address = this->prefault_page_set().first;
+		mprotect(
+			reinterpret_cast<void*>(static_cast<std::uintptr_t>(this->key_page_address)), lib::page_size, PROT_NONE
+		);
 	}
 
 	std::size_t Buffered3POProgrammer::update_swapout_page_sets(std::map<std::string, std::any> args) {

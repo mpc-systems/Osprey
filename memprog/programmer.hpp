@@ -175,7 +175,8 @@ namespace osprey::memprog {
 
 		void set_programmer_state(std::size_t rss_kb);
 
-		std::pair<util::PageAddress, std::set<util::PageAddress>> get_unmap_page_address();
+		std::pair<util::PageAddress, std::set<util::PageAddress>>
+		get_unmap_page_address(const std::set<util::PageAddress>& generated_page_set);
 		std::set<util::PageAddress> get_unmap_page_set(std::set<util::PageAddress>& page_set);
 		std::pair<util::PageAddress, std::set<util::PageAddress>> generate_page_set();
 		void update_swapin_page_sets(std::map<std::string, std::any> args);
