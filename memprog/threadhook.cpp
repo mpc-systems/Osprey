@@ -1,11 +1,8 @@
 #include "memprog/threadhook.hpp"
 
 #include <dlfcn.h>
-#include <pthread.h>
-#include <unistd.h>
 
 #include <atomic>
-#include <iostream>
 #include <unordered_map>
 
 #include "memprog/watcher.hpp"

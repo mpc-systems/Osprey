@@ -1,6 +1,11 @@
 #ifndef OSPREY_MEMPROG_THREADHOOK_HPP_
 #define OSPREY_MEMPROG_THREADHOOK_HPP_
 
+#include <pthread.h>
+#include <unistd.h>
+
+#include <iostream>
+
 namespace osprey::memprog {
 	std::uint32_t getoid(std::uint32_t tid);
 
