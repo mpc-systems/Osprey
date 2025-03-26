@@ -55,6 +55,8 @@ namespace osprey::memprog {
 		void exit();
 		bool exited() const;
 
+		void bootstrap_thread(std::uint32_t tid);
+
 	protected:
 		std::unique_ptr<AccessHandler>& get_handler(std::uint32_t tid);
 		pthread_t watcher_thread;
@@ -74,6 +76,7 @@ namespace osprey::memprog {
 	access_page(std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source);
 	void watch_range(void* address, std::size_t length);
 	void unwatch_range(void* address, std::size_t length);
+	void bootstrap_thread(std::uint32_t tid);
 }
 
 #endif

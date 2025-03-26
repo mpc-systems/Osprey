@@ -57,6 +57,10 @@ namespace osprey::memprog {
 		return this->exit_.load();
 	}
 
+	void PageFaultWatcher::bootstrap_thread(std::uint32_t tid) {
+		this->get_handler(tid)->handle_access(util::PageAddress::make_initial_page_address());
+	}
+
 	std::unique_ptr<AccessHandler>& PageFaultWatcher::get_handler(std::uint32_t tid) {
 		std::unordered_map<std::uint32_t, std::unique_ptr<AccessHandler>>::iterator handler_it =
 			this->handlers_.find(tid);
@@ -95,5 +99,9 @@ namespace osprey::memprog {
 
 	void unwatch_range(void* address, std::size_t length) {
 		watcher->unwatch_range(address, length);
+	}
+
+	void bootstrap_thread(std::uint32_t tid) {
+		watcher->bootstrap_thread(tid);
 	}
 }

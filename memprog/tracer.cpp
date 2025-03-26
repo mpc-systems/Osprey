@@ -50,6 +50,10 @@ namespace osprey::memprog {
 			this->drain_microset();
 		}
 
+		if (page_address.is_invalid_page_address()) {
+			return;
+		}
+
 		if (this->current_microset.insert(static_cast<std::uintptr_t>(page_address)).second) {
 			this->next->handle_access(page_address);
 		}
@@ -105,6 +109,10 @@ namespace osprey::memprog {
 
 	void FIFOTracer::handle_access(util::PageAddress page_address) {
 		assert(this->current_window.size() <= this->max_window_size);
+
+		if (page_address.is_invalid_page_address()) {
+			return;
+		}
 
 		if (this->current_window.size() == this->max_window_size) {
 			this->remove_access_from_window(static_cast<std::uintptr_t>(this->current_window.front()));

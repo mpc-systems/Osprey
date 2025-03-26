@@ -42,6 +42,7 @@ namespace osprey::memprog {
 				throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_API)");
 			}
 			this->setup_watcher_thread();
+			this->bootstrap_thread(gettid());
 			if (pthread_create_origin(
 					&(this->watcher_thread), nullptr, &UFFDWatcher::thread_handle_page_faults, this
 				) != 0) {
@@ -183,7 +184,7 @@ namespace osprey::memprog {
 
 				if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_ACCESS) != 0) {
 					struct uffdio_mprot mprot_info;
-					mprot_info.range.start = msg.arg.pagefault.address;
+					mprot_info.range.start = util::PageAddress::mask_page_address(msg.arg.pagefault.address);
 					mprot_info.range.len = osprey::lib::page_size;
 					mprot_info.prot = PROT_READ | PROT_WRITE;
 

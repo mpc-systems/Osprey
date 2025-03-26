@@ -531,7 +531,7 @@ namespace osprey::memprog {
 		merge_pages_rw(page_set, iovecs);
 		{
 			this->pause_latencies.start_event();
-			this->pause_watching();
+			// this->pause_watching();
 			this->pause_latencies.finish_event();
 			for (std::pair<bool, struct iovec>& iov : iovecs) {
 				this->prefault_pages(
@@ -539,7 +539,7 @@ namespace osprey::memprog {
 				);
 			}
 			this->unpause_latencies.start_event();
-			this->unpause_watching();
+			// this->unpause_watching();
 			this->unpause_latencies.finish_event();
 		}
 	}

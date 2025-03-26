@@ -23,6 +23,7 @@ namespace osprey::memprog {
 	public:
 		RecordWatcher() : PageFaultWatcher() {
 			this->setup_watcher_thread();
+			this->bootstrap_thread(gettid());
 			if (pthread_create_origin(
 					&(this->watcher_thread), nullptr, &RecordWatcher::thread_handle_page_faults, this
 				) != 0) {

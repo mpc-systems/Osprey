@@ -29,13 +29,15 @@ namespace osprey::memprog {
 	void* hooked_start_routine(void* hooked_arg) {
 		void* (*start_routine)(void*) = ((struct hooked_arg*) hooked_arg)->start_routine;
 		void* arg = ((struct hooked_arg*) hooked_arg)->arg;
+		std::uint32_t tid = gettid();
 
 		delete (struct hooked_arg*) hooked_arg;
 
-		osprey::memprog::osprey_ids[gettid()] = osprey::memprog::thread_counter.fetch_add(1);
+		osprey::memprog::osprey_ids[tid] = osprey::memprog::thread_counter.fetch_add(1);
+		bootstrap_thread(tid);
 
 		// Print the thread ID and call the real start routine
-		std::cout << "Thread ID: " << gettid() << std::endl;
+		std::cout << "Thread ID: " << tid << std::endl;
 		return start_routine(arg);
 	}
 
