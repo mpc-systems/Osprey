@@ -35,6 +35,7 @@ namespace osprey::util {
 		int fd;
 		QueueData* queue_data;
 		bool is_shm;
+		bool is_valid;
 		std::string file_name;
 
 		// reg file only
@@ -118,19 +119,21 @@ namespace osprey::util {
 	public:
 		InterProcessQueue(std::uint32_t oid) {
 			is_shm = (std::getenv("OSPREY_USE_SHM") != nullptr);
+			is_valid = true;
+
+			int oflag = O_RDWR;
+			if constexpr (producer) {
+				oflag |= O_CREAT;
+			}
 
 			if (is_shm) {
-				int oflag = O_RDWR;
 				if constexpr (producer) {
-					oflag |= O_CREAT;
 					shm_unlink(file_name.c_str());
 				}
 				file_name = "/" + QUEUE_NAME_BASE + "_shm_" + std::to_string(oid);
-				while ((fd = shm_open(file_name.c_str(), oflag, 0666)) < 0) {
-					if (errno != ENOENT) {
-						throw std::system_error(errno, std::generic_category(), "shm_open");
-					}
-					std::this_thread::sleep_for(std::chrono::milliseconds(100));
+				if ((fd = shm_open(file_name.c_str(), oflag, 0666)) < 0) {
+					this->is_valid = false;
+					return;
 				}
 				ftruncate(fd, sizeof(QueueData));
 				queue_data =
@@ -140,7 +143,10 @@ namespace osprey::util {
 				queue_data->size.store(0);
 			} else {
 				file_name = QUEUE_NAME_BASE + "_file_" + std::to_string(oid);
-				fd = open(file_name.c_str(), O_CREAT | O_RDWR, 0666);
+				if ((fd = open(file_name.c_str(), oflag, 0666)) < 0) {
+					this->is_valid = false;
+					return;
+				}
 				std::cerr << "fd: " << fd << std::endl;
 				queue_data = new QueueData();
 				queue_data->head = 0;
@@ -166,6 +172,10 @@ namespace osprey::util {
 		}
 
 		void deconstruct() {
+			if (!is_valid) {
+				throw std::runtime_error("Queue is invalid");
+			}
+
 			flush_file_buffer();
 			if (is_shm) {
 				munmap(queue_data, sizeof(QueueData));
@@ -177,6 +187,10 @@ namespace osprey::util {
 		}
 
 		void push(const T& value) {
+			if (!is_valid) {
+				throw std::runtime_error("Queue is invalid");
+			}
+
 			if (is_shm) {
 				if (this->size() >= QUEUE_SIZE) {
 					throw std::runtime_error("Queue is full");
@@ -206,6 +220,10 @@ namespace osprey::util {
 		}
 
 		void pop() {
+			if (!is_valid) {
+				throw std::runtime_error("Queue is invalid");
+			}
+
 			if (is_shm) {
 				if (this->size() == 0) {
 					throw std::runtime_error("Queue is empty");
@@ -236,6 +254,10 @@ namespace osprey::util {
 		}
 
 		T front() const {
+			if (!is_valid) {
+				throw std::runtime_error("Queue is invalid");
+			}
+
 			if (is_shm) {
 				if (this->size() == 0) {
 					throw std::runtime_error("Queue is empty");
@@ -252,6 +274,10 @@ namespace osprey::util {
 		}
 
 		bool empty() const {
+			if (!is_valid) {
+				throw std::runtime_error("Queue is invalid");
+			}
+
 			if (is_shm) {
 				bool is_empty = (this->size() == 0);
 				return is_empty;
@@ -261,6 +287,10 @@ namespace osprey::util {
 		}
 
 		size_t size() const {
+			if (!is_valid) {
+				throw std::runtime_error("Queue is invalid");
+			}
+
 			if (is_shm) {
 				return queue_data->size.load();
 			} else {
@@ -269,19 +299,35 @@ namespace osprey::util {
 		}
 
 		void pause() {
+			if (!is_valid) {
+				throw std::runtime_error("Queue is invalid");
+			}
+
 			queue_data->pause.store(true);
 		}
 
 		void unpause() {
+			if (!is_valid) {
+				throw std::runtime_error("Queue is invalid");
+			}
+
 			queue_data->pause.store(false);
 		}
 
 		bool paused() {
+			if (!is_valid) {
+				throw std::runtime_error("Queue is invalid");
+			}
+
 			return queue_data->pause.load();
 		}
 
 		constexpr size_t capacity() const {
 			return QUEUE_SIZE;
+		}
+
+		bool valid() const {
+			return is_valid;
 		}
 	};
 }

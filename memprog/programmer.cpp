@@ -335,14 +335,18 @@ namespace osprey::memprog {
 		util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
 
 		do {
-			if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity() / 2) {
-				this->page_address_ipqueue.unpause();
-				while (this->page_address_ipqueue.size() == 0) {
-					std::this_thread::yield();
+			if (!this->page_address_ipqueue.valid()) {
+				page_address = util::PageAddress::make_exiting_page_address();
+			} else {
+				if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity() / 2) {
+					this->page_address_ipqueue.unpause();
+					while (this->page_address_ipqueue.size() == 0) {
+						std::this_thread::yield();
+					}
 				}
+				page_address = this->page_address_ipqueue.front();
+				this->page_address_ipqueue.pop();
 			}
-			page_address = this->page_address_ipqueue.front();
-			this->page_address_ipqueue.pop();
 
 			if (page_address.is_exiting_page_address()) {
 				this->programming_complete = true;
@@ -385,19 +389,23 @@ namespace osprey::memprog {
 		std::set<util::PageAddress> page_set;
 		util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
 		for (std::size_t i = 0; i < this->batch_size; i++) {
-			if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity() / 2) {
-				this->page_address_ipqueue.unpause();
-				while (this->page_address_ipqueue.size() == 0) {
-					std::this_thread::yield();
+			if (!this->page_address_ipqueue.valid()) {
+				page_address = util::PageAddress::make_exiting_page_address();
+			} else {
+				if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity() / 2) {
+					this->page_address_ipqueue.unpause();
+					while (this->page_address_ipqueue.size() == 0) {
+						std::this_thread::yield();
+					}
 				}
+
+				page_address = this->page_address_ipqueue.front();
+				this->page_address_ipqueue.pop();
 			}
 
-			page_address = this->page_address_ipqueue.front();
 			if (page_address.is_exiting_page_address()) {
 				goto out;
 			}
-
-			this->page_address_ipqueue.pop();
 
 			if (static_cast<std::uintptr_t>(page_address) == 0) {
 				page_address.mark_invalid_page_address();
@@ -414,10 +422,7 @@ namespace osprey::memprog {
 			throw std::runtime_error("Unmap page address shouldn't be in the page set");
 		}
 
-		return {
-			unmap_page_address.first.is_exiting_page_address() ? util::PageAddress::make_empty_page_address()
-															   : unmap_page_address.first,
-			page_set};
+		return {unmap_page_address.first, page_set};
 	}
 
 	void Buffered3POProgrammer::update_swapin_page_sets(std::map<std::string, std::any> args) {
@@ -435,12 +440,6 @@ namespace osprey::memprog {
 		if (this->prefault_page_set().first == page_access) {
 			this->prefault_page_set().first.mark_invalid_page_address();
 			this->prefault_page_set().first.mark_skipped_page_address();
-		}
-
-		if (!(this->prefault_page_set().first.is_invalid_page_address() &&
-			  (this->prefault_page_set().first.is_skipped_page_address() ||
-			   this->prefault_page_set().first.is_initial_page_address() ||
-			   this->prefault_page_set().first.is_exiting_page_address()))) {
 		}
 
 		this->key_page_address = this->prefault_page_set().first;
@@ -522,7 +521,11 @@ namespace osprey::memprog {
 
 	void Buffered3POProgrammer::process_prefault_page_set(std::map<std::string, std::any> args) {
 		if (this->prefault_page_set().first.is_invalid_page_address() &&
-			!this->prefault_page_set().first.is_skipped_page_address()) {
+			!this->prefault_page_set().first.is_skipped_page_address() &&
+			!this->prefault_page_set().first.is_exiting_page_address()) {
+			return;
+		}
+		if (this->prefault_page_set().second.empty()) {
 			return;
 		}
 		util::PageAddress page_access = any_cast<util::PageAddress>(args.at("page_access"));
@@ -632,7 +635,8 @@ namespace osprey::memprog {
 				this->reclaim_latencies.finish_event();
 			} while (this->key_page_address.is_invalid_page_address() &&
 					 (this->key_page_address.is_skipped_page_address() ||
-					  this->key_page_address.is_initial_page_address()));
+					  this->key_page_address.is_initial_page_address()) &&
+					 !this->key_page_address.is_exiting_page_address());
 			this->prev_rss_kb = rss_kb;
 			this->prev_rss_kb_swapout = rss_kb_swapout;
 		} else {

@@ -67,10 +67,12 @@ namespace osprey::memprog {
 	}
 
 	void OutputAccessHandler::handle_access(util::PageAddress page_access) {
-		this->page_address_ipqueue.push(page_access);
+		if (this->page_address_ipqueue.valid()) {
+			this->page_address_ipqueue.push(page_access);
 
-		if (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
-			this->page_address_ipqueue.pause();
+			if (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
+				this->page_address_ipqueue.pause();
+			}
 		}
 
 		this->next->handle_access(page_access);
@@ -79,21 +81,23 @@ namespace osprey::memprog {
 	void OutputAccessHandler::finish() {
 		std::cerr << "Finished in OutputAccessHandler" << std::endl;
 
-		std::cerr << "Remain ipqueue size: " << this->page_address_ipqueue.size() << std::endl;
+		if (this->page_address_ipqueue.valid()) {
+			std::cerr << "Remain ipqueue size: " << this->page_address_ipqueue.size() << std::endl;
 
-		while (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
-			std::this_thread::yield();
+			while (this->page_address_ipqueue.size() == this->page_address_ipqueue.capacity()) {
+				std::this_thread::yield();
+			}
+			this->page_address_ipqueue.push(util::PageAddress::make_exiting_page_address());
+
+			this->page_address_ipqueue.deconstruct();
 		}
-		this->page_address_ipqueue.push(util::PageAddress::make_exiting_page_address());
-
-		this->page_address_ipqueue.deconstruct();
 
 		std::cerr << "Finished emptying buffer in OutputAccessHandler" << std::endl;
 		this->next->finish();
 	}
 
 	bool OutputAccessHandler::paused() {
-		return this->page_address_ipqueue.paused();
+		return this->page_address_ipqueue.valid() && this->page_address_ipqueue.paused();
 	}
 
 	OutputStreamAccessHandler::OutputStreamAccessHandler(

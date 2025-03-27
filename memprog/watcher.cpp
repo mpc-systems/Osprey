@@ -43,6 +43,12 @@ namespace osprey::memprog {
 	PageFaultWatcher::PageFaultWatcher() : exit_(false) {
 	}
 
+	PageFaultWatcher::~PageFaultWatcher() {
+		for (auto& handler : this->handlers_) {
+			handler.second->finish();
+		}
+	}
+
 	void
 	PageFaultWatcher::set_handler_factory(std::function<std::unique_ptr<AccessHandler>(std::uint32_t)> handler_factory
 	) {

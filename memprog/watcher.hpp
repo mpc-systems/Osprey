@@ -39,7 +39,7 @@ namespace osprey::memprog {
 	public:
 		PageFaultWatcher();
 
-		virtual ~PageFaultWatcher() = default;
+		virtual ~PageFaultWatcher();
 
 		virtual void watch_range(void* address, std::size_t length) = 0;
 		virtual void unwatch_range(void* address, std::size_t length) = 0;
