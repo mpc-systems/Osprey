@@ -102,6 +102,8 @@ namespace osprey::memprog {
 	}
 
 	void bootstrap_thread(std::uint32_t tid) {
-		watcher->bootstrap_thread(tid);
+		if (watcher != nullptr) {
+			watcher->bootstrap_thread(tid);
+		}
 	}
 }
