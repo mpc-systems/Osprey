@@ -331,6 +331,10 @@ namespace osprey::memprog {
 
 	std::pair<util::PageAddress, std::set<util::PageAddress>>
 	Buffered3POProgrammer::get_unmap_page_address(const std::set<util::PageAddress>& generated_page_set) {
+		if (this->programming_complete) {
+			return {util::PageAddress::make_exiting_page_address(), {}};
+		}
+
 		std::set<util::PageAddress> mapped_page_set;
 		util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
 
@@ -404,6 +408,7 @@ namespace osprey::memprog {
 			}
 
 			if (page_address.is_exiting_page_address()) {
+				this->programming_complete = true;
 				goto out;
 			}
 
