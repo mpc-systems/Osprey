@@ -34,7 +34,7 @@ namespace osprey::util {
 			return value;
 		}
 
-		T front() const {
+		T front() {
 			this->skip_duplicates();
 			return this->queue_.front();
 		}

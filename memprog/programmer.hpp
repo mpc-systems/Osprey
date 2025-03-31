@@ -111,6 +111,7 @@ namespace osprey::memprog {
 		const std::function<void()> unpause_watching;
 
 		util::PageAddress key_page_address;
+		std::uint32_t iteration_count;
 
 		/* If true, done processing the entire trace. */
 		bool programming_complete;
@@ -121,15 +122,15 @@ namespace osprey::memprog {
 		util::RingQueue<std::pair<util::PageAddress, std::set<util::PageAddress>>> swapin_page_sets;
 		util::RingQueue<std::pair<util::PageAddress, std::set<util::PageAddress>>> swapout_page_sets;
 
-		inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() {
-			return this->swapin_page_sets[this->swapin_page_sets.capacity() - 1];
-		}
-
 		ProgrammerState programmer_state;
 		std::size_t prev_rss_kb;
 		std::size_t prev_rss_kb_swapout;
 
 		util::InterProcessQueue<util::PageAddress, false> page_address_ipqueue;
+
+		inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() {
+			return this->swapin_page_sets[this->swapin_page_sets.capacity() - 1];
+		}
 
 		inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() {
 			return this->swapin_page_sets[0];
