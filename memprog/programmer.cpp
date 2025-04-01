@@ -395,23 +395,6 @@ namespace osprey::memprog {
 				swapout_page_set.insert(page_address);
 				rss_kb_swapout += lib::page_size / 1024;
 			}
-		} else if (this->programmer_state == ProgrammerState::NORMAL) {
-			// while (check_counts < prefault_page_set_size) {
-			// 	check_counts++;
-			// 	util::PageAddress page_address = this->swapout_read_page_buffer.front();
-			// 	std::uint32_t page_address_iteration = 0;
-			// 	if (page_address.is_iterating_page_address()) {
-			// 		page_address_iteration = static_cast<std::uint32_t>(static_cast<std::uintptr_t>(page_address) >>
-			// lib::page_shift); 		if (this->iteration_count - page_address_iteration < 7) { 			break; 		} else {
-			// 			this->swapout_read_page_buffer.pop();
-			// 			continue;
-			// 		}
-			// 	} else {
-			// 		this->swapout_read_page_buffer.pop();
-			// 	}
-			// 	swapout_page_set.insert(page_address);
-			// 	rss_kb_swapout += lib::page_size / 1024;
-			// }
 		}
 		this->swapout_page_sets.push({util::PageAddress::make_empty_page_address(), swapout_page_set});
 		return rss_kb_swapout;
