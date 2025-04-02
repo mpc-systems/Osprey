@@ -135,12 +135,15 @@ namespace osprey::util {
 					this->is_valid = false;
 					return;
 				}
+
 				ftruncate(fd, sizeof(QueueData));
 				queue_data =
 					static_cast<QueueData*>(mmap(0, sizeof(QueueData), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
-				queue_data->head = 0;
-				queue_data->tail = 0;
-				queue_data->size.store(0);
+				if constexpr (producer) {
+					queue_data->head = 0;
+					queue_data->tail = 0;
+					queue_data->size.store(0);
+				}
 			} else {
 				file_name = QUEUE_NAME_BASE + "_file_" + std::to_string(oid);
 				if ((fd = open(file_name.c_str(), oflag, 0666)) < 0) {
