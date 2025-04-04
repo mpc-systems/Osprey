@@ -174,8 +174,8 @@ namespace osprey::memprog {
 						Buffered3POProgrammer* programmer = dynamic_cast<Buffered3POProgrammer*>(handler.second.get());
 						util::PageAddress prog_key_page_address = programmer->get_key_page_address();
 						if (prog_key_page_address == page_address) {
-							std::cerr << "Key page address is still mapped: 0x" << std::hex << prog_key_page_address
-									  << std::dec << std::endl;
+							std::cerr << "Thread " << ptid << " accessing thread " << handler.first << "'s key page "
+									  << std::hex << prog_key_page_address << std::dec << std::endl;
 							programmer->handle_access(prog_key_page_address);
 							all_unmapped = false;
 						}
