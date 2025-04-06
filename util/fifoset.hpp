@@ -11,12 +11,10 @@ namespace osprey::util {
 	template <typename T>
 	class FIFOSet {
 	public:
-		FIFOSet(std::string name = "<anonymous>")
-			: push_latencies(name + "::push", true), pop_latencies(name + "::pop", true){};
+		FIFOSet() = default;
 		~FIFOSet() = default;
 
 		void push(const T& value) {
-			push_latencies.start_event();
 			auto it = map_.find(value);
 			if (it != map_.end()) {
 				// Move to back
@@ -24,18 +22,15 @@ namespace osprey::util {
 			}
 			list_.push_back(value);
 			map_[value] = std::prev(list_.end());
-			push_latencies.finish_event();
 		}
 
 		T pop() {
 			if (list_.empty()) {
 				throw std::out_of_range("FIFOSet is empty");
 			}
-			pop_latencies.start_event();
 			T value = list_.front();
 			map_.erase(value);
 			list_.pop_front();
-			pop_latencies.finish_event();
 			return value;
 		}
 
@@ -69,9 +64,6 @@ namespace osprey::util {
 	private:
 		std::list<T> list_;
 		std::unordered_map<T, typename std::list<T>::iterator> map_;
-
-		DisjointLatencyStreamStats push_latencies;
-		DisjointLatencyStreamStats pop_latencies;
 	};
 }
 

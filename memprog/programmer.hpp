@@ -75,9 +75,6 @@ namespace osprey::memprog {
 
 		util::DisjointLatencyStreamStats update_page_set_latencies;
 
-		util::DisjointLatencyStreamStats generate_page_set_latencies;
-		util::DisjointLatencyStreamStats ipqueue_retrieve_latencies;
-
 	private:
 		int target_fd;
 		int pagemap_fd;
