@@ -1,89 +1,77 @@
 #ifndef OSPREY_UTIL_FIFOSET_HPP
 #define OSPREY_UTIL_FIFOSET_HPP
-#include <functional>
-#include <iostream>
-#include <iterator>
-#include <map>
-#include <queue>
+#include <list>
+#include <optional>
+#include <stdexcept>
+#include <unordered_map>
+
+#include "util/streamstats.hpp"
 
 namespace osprey::util {
 	template <typename T>
 	class FIFOSet {
 	public:
-		FIFOSet() = default;
+		FIFOSet(std::string name = "<anonymous>")
+			: push_latencies(name + "::push", true), pop_latencies(name + "::pop", true){};
 		~FIFOSet() = default;
 
 		void push(const T& value) {
-			typename std::pair<typename std::map<T, std::size_t>::iterator, bool> result =
-				this->set_.insert({value, 1});
-			if (!result.second) {
-				result.first->second++;
+			push_latencies.start_event();
+			auto it = map_.find(value);
+			if (it != map_.end()) {
+				// Move to back
+				list_.erase(it->second);
 			}
-			this->queue_.push(result.first->first);
+			list_.push_back(value);
+			map_[value] = std::prev(list_.end());
+			push_latencies.finish_event();
 		}
 
 		T pop() {
-			this->skip_duplicates();
-			std::reference_wrapper<const T> value = this->queue_.front();
-			this->queue_.pop();
-			typename std::map<T, std::size_t>::iterator it = this->set_.find(value);
-			if (it == this->set_.end() || it->second != 1) {
-				throw std::runtime_error("FIFOSet has invalid value");
+			if (list_.empty()) {
+				throw std::out_of_range("FIFOSet is empty");
 			}
-			this->set_.erase(it);
+			pop_latencies.start_event();
+			T value = list_.front();
+			map_.erase(value);
+			list_.pop_front();
+			pop_latencies.finish_event();
 			return value;
 		}
 
-		T front() {
-			this->skip_duplicates();
-			return this->queue_.front();
+		T front() const {
+			if (list_.empty()) {
+				throw std::out_of_range("FIFOSet is empty");
+			}
+			return list_.front();
 		}
 
 		template <typename Iterator>
 		void insert(Iterator first, Iterator last) {
-			std::size_t count = 0;
-			for (Iterator it = first; it != last; ++it) {
-				this->push(*it);
-				count += 1;
+			for (auto it = first; it != last; ++it) {
+				push(*it);
 			}
 		}
 
 		bool contains(const T& value) const {
-			return this->set_.find(value) != this->set_.end();
+			return map_.find(value) != map_.end();
 		}
 
 		std::size_t size() const {
-			return this->set_.size();
+			return list_.size();
 		}
 
 		void clear() {
-			this->queue_ = std::queue<std::reference_wrapper<const T>>();
-			this->set_.clear();
+			list_.clear();
+			map_.clear();
 		}
 
 	private:
-		std::map<T, std::size_t> set_;
-		std::queue<std::reference_wrapper<const T>> queue_;
+		std::list<T> list_;
+		std::unordered_map<T, typename std::list<T>::iterator> map_;
 
-		void skip_duplicates() {
-			while (this->size() > 0) {
-				std::reference_wrapper<const T> value = this->queue_.front();
-				typename std::map<T, std::size_t>::iterator it = this->set_.find(value);
-				if (it != this->set_.end()) {
-					if (it->second == 0) {
-						throw std::runtime_error("FIFOSet has invalid count");
-					}
-					if (it->second == 1) {
-						return;
-					}
-					it->second--;
-					this->queue_.pop();
-					continue;
-				}
-				throw std::runtime_error("FIFOSet has invalid value");
-			}
-			throw std::out_of_range("FIFOSet is empty");
-		}
+		DisjointLatencyStreamStats push_latencies;
+		DisjointLatencyStreamStats pop_latencies;
 	};
 }
 

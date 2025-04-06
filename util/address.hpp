@@ -181,6 +181,15 @@ namespace osprey::util {
 	};
 }
 
+namespace std {
+	template <>
+	struct hash<osprey::util::PageAddress> {
+		std::size_t operator()(const osprey::util::PageAddress& page_address) const {
+			return std::hash<std::uintptr_t>()(static_cast<std::uintptr_t>(page_address));
+		}
+	};
+}
+
 namespace osprey::lib {
 	void content_oblivious_record_access(std::pair<std::uint64_t, util::PageAddress> page_address);
 }
