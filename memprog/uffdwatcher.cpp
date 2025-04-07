@@ -121,6 +121,9 @@ namespace osprey::memprog {
 		}
 
 		void finish() override {
+			for (std::pair<const std::uint32_t, std::unique_ptr<AccessHandler>>& handler : this->handlers_) {
+				handler.second->finish();
+			}
 		}
 
 		void access_page(

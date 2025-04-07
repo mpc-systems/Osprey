@@ -44,9 +44,6 @@ namespace osprey::memprog {
 	}
 
 	PageFaultWatcher::~PageFaultWatcher() {
-		for (auto& handler : this->handlers_) {
-			handler.second->finish();
-		}
 	}
 
 	void
