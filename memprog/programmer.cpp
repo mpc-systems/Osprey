@@ -43,7 +43,6 @@
 
 #include "lib/environment.hpp"
 #include "lib/page.hpp"
-#include "lib/page_allocator.hpp"
 #include "memprog/circbuffer.hpp"
 #include "memprog/threadhook.hpp"
 #include "memprog/watcher.hpp"
@@ -249,14 +248,14 @@ namespace osprey::memprog {
 		std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::function<void()> pause_watching,
 		std::function<void()> unpause_watching
 	)
-		: MemoryProgrammer(target_pid), tid(tid), mem_limit_low(mem_limit_low), mem_limit_high(mem_limit_high),
-		  mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size), pause_watching(pause_watching),
-		  unpause_watching(unpause_watching), key_page_address(util::PageAddress::make_initial_page_address()),
-		  iteration_count(0), programming_complete(false), swapout_read_page_buffer(), swapout_write_page_buffer(),
+		: MemoryProgrammer(target_pid), tid(tid), oid(getoid(tid)), mem_limit_low(mem_limit_low),
+		  mem_limit_high(mem_limit_high), mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
+		  pause_watching(pause_watching), unpause_watching(unpause_watching),
+		  key_page_address(util::PageAddress::make_initial_page_address()), iteration_count(0),
+		  programming_complete(false), swapout_read_page_buffer(), swapout_write_page_buffer(),
 		  swapin_page_sets(16, {util::PageAddress::make_initial_page_address(), {}}),
 		  swapout_page_sets(8, {util::PageAddress::make_initial_page_address(), {}}),
-		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0),
-		  page_address_ipqueue(getoid(tid)) {
+		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0), page_address_ipqueue(oid) {
 	}
 
 	Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -319,7 +318,10 @@ namespace osprey::memprog {
 			if (i < this->batch_size) {
 				page_set.insert(page_address);
 			} else {
-				if (page_set.find(page_address) != page_set.end() || page_address == this->key_page_address) {
+				if (!this->is_thread_local_page_address(static_cast<std::uintptr_t>(page_address))) {
+					page_set.insert(page_address);
+					page_address.mark_invalid_page_address();
+				} else if (page_set.find(page_address) != page_set.end() || page_address == this->key_page_address) {
 					page_address.mark_invalid_page_address();
 				}
 			}
@@ -327,6 +329,10 @@ namespace osprey::memprog {
 
 		if (page_set.find(page_address) != page_set.end()) {
 			throw std::runtime_error("Future key page address shouldn't be in the future page set");
+		}
+		if (!this->is_thread_local_page_address(static_cast<std::uintptr_t>(page_address)) &&
+			!page_address.is_invalid_page_address()) {
+			throw std::runtime_error("Valid future key page address should be thread local address");
 		}
 
 		return {page_address, page_set};

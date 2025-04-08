@@ -53,25 +53,47 @@
 namespace osprey::lib {
 	constexpr const char aliased_segment_path[] = "/dev/aliased";
 
+	class PageAddressAllocator {
+	public:
+		PageAddressAllocator()
+			: tid(gettid()), oid(memprog::getoid(tid)),
+			  thread_content_oblivious_memory_region_base(
+				  content_oblivious_memory_region_base + (content_oblivious_memory_region_size >> 4) * oid
+			  ),
+			  next_page_to_allocate(thread_content_oblivious_memory_region_base) {
+			std::cerr << "Thread " << tid << " oid " << oid << " content oblivious memory region base: " << std::hex
+					  << thread_content_oblivious_memory_region_base << std::dec << std::endl;
+		}
+
+		inline std::uintptr_t get_thread_content_oblivious_memory_region_base() const {
+			return this->thread_content_oblivious_memory_region_base;
+		}
+
+		inline std::uintptr_t get_next_page_to_allocate() const {
+			return this->next_page_to_allocate;
+		}
+
+		inline void add_next_page_to_allocate(std::size_t num_pages) {
+			this->next_page_to_allocate += num_pages * page_size;
+		}
+
+	private:
+		const std::uint32_t tid;
+		const std::uint32_t oid;
+		const std::uintptr_t thread_content_oblivious_memory_region_base;
+
+		std::uintptr_t next_page_to_allocate;
+	};
+
+	static thread_local PageAddressAllocator page_address_allocator;
+
 	class PageAllocator {
 	public:
-		PageAllocator() : next_page_to_allocate(content_oblivious_memory_region_base) {
-		}
+		PageAllocator() = default;
 
-		virtual ~PageAllocator() {
-		}
+		virtual ~PageAllocator() = default;
 
 		virtual void* allocate_pages(std::size_t num_pages) = 0;
-
-		static void drop_pages(void* ptr, std::size_t num_pages) {
-			if (madvise(ptr, num_pages * page_size, MADV_DONTNEED) == -1) {
-				osprey_fail_perror("madvise(MADV_DONTNEED)");
-			}
-		}
-
-		std::uintptr_t get_total_bytes_allocated() const {
-			return this->next_page_to_allocate.load() - content_oblivious_memory_region_base;
-		}
 
 	protected:
 		void unmap_region() {
@@ -82,8 +104,6 @@ namespace osprey::lib {
 				osprey_fail_perror("munmap");
 			}
 		}
-
-		std::atomic<std::uintptr_t> next_page_to_allocate;
 	};
 
 	class RegularPageAllocator final : public PageAllocator {
@@ -97,9 +117,9 @@ namespace osprey::lib {
 		}
 
 		void* allocate_pages(std::size_t num_pages) override {
-			void* rv = reinterpret_cast<void*>(this->next_page_to_allocate.load());
+			void* rv = reinterpret_cast<void*>(page_address_allocator.get_next_page_to_allocate());
 
-			this->next_page_to_allocate.fetch_add(num_pages * page_size);
+			page_address_allocator.add_next_page_to_allocate(num_pages);
 
 			try {
 				memprog::watch_range(rv, num_pages * page_size);
@@ -150,9 +170,9 @@ namespace osprey::lib {
 		}
 
 		void* allocate_pages(std::size_t num_pages) override {
-			void* rv = reinterpret_cast<void*>(this->next_page_to_allocate.load());
+			void* rv = reinterpret_cast<void*>(page_address_allocator.get_next_page_to_allocate());
 
-			this->next_page_to_allocate.fetch_add(num_pages * page_size);
+			page_address_allocator.add_next_page_to_allocate(num_pages);
 
 			return rv;
 		}
@@ -211,9 +231,5 @@ namespace osprey::lib {
 
 	void* content_oblivious_page_allocate(std::size_t num_pages) {
 		return page_allocator->allocate_pages(num_pages);
-	}
-
-	void content_oblivious_page_drop(void* ptr, std::size_t num_pages) {
-		PageAllocator::drop_pages(ptr, num_pages);
 	}
 }

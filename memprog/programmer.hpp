@@ -35,6 +35,7 @@
 #include <thread>
 
 #include "lib/page.hpp"
+#include "lib/page_allocator.hpp"
 #include "memprog/circbuffer.hpp"
 #include "memprog/handler.hpp"
 #include "memprog/watcher.hpp"
@@ -101,6 +102,7 @@ namespace osprey::memprog {
 
 	private:
 		const std::uint32_t tid;
+		const std::uint32_t oid;
 
 		const std::size_t mem_limit_low;
 		const std::size_t mem_limit_high;
@@ -182,6 +184,15 @@ namespace osprey::memprog {
 		std::pair<util::PageAddress, std::set<util::PageAddress>> generate_page_set();
 		void update_swapin_page_sets(std::map<std::string, std::any> args);
 		std::size_t update_swapout_page_sets(std::map<std::string, std::any> args);
+
+		inline bool is_thread_local_page_address(std::uintptr_t page_address) const {
+			return (
+				page_address >= (lib::content_oblivious_memory_region_base +
+								 (lib::content_oblivious_memory_region_size >> 4) * this->oid) &&
+				page_address < (lib::content_oblivious_memory_region_base +
+								(lib::content_oblivious_memory_region_size >> 4) * (this->oid + 1))
+			);
+		}
 	};
 }
 
