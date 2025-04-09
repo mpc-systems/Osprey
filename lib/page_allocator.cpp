@@ -58,7 +58,7 @@ namespace osprey::lib {
 		PageAddressAllocator()
 			: tid(gettid()), oid(memprog::getoid(tid)),
 			  thread_content_oblivious_memory_region_base(
-				  content_oblivious_memory_region_base + (content_oblivious_memory_region_size >> 4) * oid
+				  content_oblivious_memory_region_base + (content_oblivious_memory_region_size >> 6) * oid
 			  ),
 			  next_page_to_allocate(thread_content_oblivious_memory_region_base) {
 			std::cerr << "Thread " << tid << " oid " << oid << " content oblivious memory region base: " << std::hex

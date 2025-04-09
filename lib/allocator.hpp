@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <map>
+#include <memory_resource>
 #include <queue>
 #include <unordered_map>
 
@@ -191,6 +192,26 @@ namespace osprey::lib {
 	bool operator!=(const ContentObliviousAllocator<T>&, const ContentObliviousAllocator<U>&) {
 		return false;
 	}
+
+	struct ContentObliviousMemoryResource : std::pmr::memory_resource {
+	protected:
+		void* do_allocate(size_t bytes, size_t alignment) override {
+			(void) alignment;
+			return reinterpret_cast<void*>(content_oblivious_malloc(bytes));
+		}
+
+		void do_deallocate(void* p, size_t bytes, size_t alignment) override {
+			(void) alignment;
+			(void) bytes;
+			content_oblivious_free(p);
+		}
+
+		bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+			return this == &other;
+		}
+	};
+
+	std::pmr::memory_resource* get_content_oblivious_memory_resource();
 }
 
 #endif

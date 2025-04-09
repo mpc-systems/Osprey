@@ -217,4 +217,10 @@ namespace osprey::lib {
 	void get_allocator_stats(osprey::lib::AllocatorStats& stats) {
 		allocator->get_allocator_statistics(stats);
 	}
+
+	static ContentObliviousMemoryResource content_oblivious_memory_resource;
+
+	std::pmr::memory_resource* get_content_oblivious_memory_resource() {
+		return &content_oblivious_memory_resource;
+	}
 }

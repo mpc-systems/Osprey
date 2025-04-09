@@ -85,13 +85,12 @@ namespace osprey::memprog {
 			}
 
 			pftracer.consume_rb();
-			for (std::pair<const std::uint32_t, std::pair<RecordQueue, FaultQueue>>& thread_page_accesses :
-				 this->page_accesses) {
-				std::unique_ptr<AccessHandler>& microset_tracer = this->get_handler(thread_page_accesses.first);
-				pf_counts += handle_pending_faults<true>(
-					microset_tracer, thread_page_accesses.second, std::numeric_limits<std::uint64_t>::max() - 1
+			for (std::pair<const std::uint32_t, std::unique_ptr<AccessHandler>>& microset_tracer : this->handlers_) {
+				std::pair<RecordQueue, FaultQueue>& thread_page_accesses = this->page_accesses[microset_tracer.first];
+				pf_counts += handle_pending_faults<false>(
+					microset_tracer.second, thread_page_accesses, std::numeric_limits<std::uint64_t>::max() - 1
 				);
-				microset_tracer->finish();
+				microset_tracer.second->finish();
 			}
 
 			std::cerr << "Total page faults: " << pf_counts << std::endl;

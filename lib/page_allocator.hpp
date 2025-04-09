@@ -31,7 +31,7 @@
 
 namespace osprey::lib {
 	constexpr const std::uintptr_t content_oblivious_memory_region_base = UINT64_C(0x0000600000000000);
-	constexpr const std::size_t content_oblivious_memory_region_size = UINT64_C(1) << 40;
+	constexpr const std::size_t content_oblivious_memory_region_size = UINT64_C(1) << 43;
 
 	/**
 	 * @brief Allocates pages contiguous in a region of the virtual address
