@@ -36,6 +36,10 @@ namespace osprey::memprog {
 			pthread_join(this->watcher_thread, nullptr);
 		}
 
+		void bootstrap_thread(std::uint32_t tid) override {
+			this->get_handler(tid)->handle_access(util::PageAddress::make_initial_page_address());
+		}
+
 		void watch_range(void* address, std::size_t length) override {
 			(void) address;
 			(void) length;

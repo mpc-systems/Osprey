@@ -50,12 +50,11 @@ namespace osprey::memprog {
 		virtual void access_page(
 			std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source
 		) = 0;
+		virtual void bootstrap_thread(std::uint32_t tid) = 0;
 
 		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(std::uint32_t)> handler_factory);
 		void exit();
 		bool exited() const;
-
-		void bootstrap_thread(std::uint32_t tid);
 
 	protected:
 		std::unique_ptr<AccessHandler>& get_handler(std::uint32_t tid);

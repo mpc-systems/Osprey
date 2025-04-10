@@ -42,7 +42,9 @@ namespace osprey::memprog {
 				throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_API)");
 			}
 			this->setup_watcher_thread();
+			std::cerr << "Bootstrap thread created" << std::endl;
 			this->bootstrap_thread(gettid());
+			std::cerr << "Bootstrap thread finished" << std::endl;
 			if (pthread_create_origin(
 					&(this->watcher_thread), nullptr, &UFFDWatcher::thread_handle_page_faults, this
 				) != 0) {
@@ -55,6 +57,10 @@ namespace osprey::memprog {
 			this->exit();
 			pthread_join(this->watcher_thread, nullptr);
 			close(this->fault_fd);
+		}
+
+		void bootstrap_thread(std::uint32_t tid) override {
+			this->get_handler(tid)->bootstrap();
 		}
 
 		void watch_range(void* address, std::size_t length) override {

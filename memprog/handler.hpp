@@ -42,6 +42,9 @@ namespace osprey::memprog {
 		virtual void handle_remain_access(util::PageAddress page_address) {
 		}
 
+		virtual void bootstrap() {
+		}
+
 		virtual bool paused() {
 			return false;
 		}

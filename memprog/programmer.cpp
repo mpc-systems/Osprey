@@ -549,4 +549,19 @@ namespace osprey::memprog {
 
 	void Buffered3POProgrammer::finish() {
 	}
+
+	void Buffered3POProgrammer::bootstrap() {
+		util::PageAddress page_access = util::PageAddress::make_initial_page_address();
+		do {
+			this->update_swapin_page_sets({{"page_access", page_access}});
+			this->process_prefetch_page_set({});
+			this->process_prefault_page_set({{"page_access", page_access}});
+			this->update_swapout_page_sets({});
+			this->process_clean_page_set({});
+			this->process_reclaim_page_set({});
+		} while (this->key_page_address.is_invalid_page_address() &&
+				 (this->key_page_address.is_skipped_page_address() || this->key_page_address.is_initial_page_address()
+				 ) &&
+				 !this->key_page_address.is_exiting_page_address());
+	}
 }

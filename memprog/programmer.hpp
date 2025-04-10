@@ -95,6 +95,7 @@ namespace osprey::memprog {
 
 		void handle_access(util::PageAddress page_access) override;
 		void finish() override;
+		void bootstrap() override;
 
 		inline util::PageAddress get_key_page_address() const {
 			return this->key_page_address;
