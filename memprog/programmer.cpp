@@ -253,8 +253,8 @@ namespace osprey::memprog {
 		  pause_watching(pause_watching), unpause_watching(unpause_watching),
 		  key_page_address(util::PageAddress::make_initial_page_address()), iteration_count(0),
 		  programming_complete(false), swapout_read_page_buffer(), swapout_write_page_buffer(),
-		  swapin_page_sets(16, {util::PageAddress::make_initial_page_address(), {}}),
-		  swapout_page_sets(8, {util::PageAddress::make_initial_page_address(), {}}),
+		  swapin_page_sets(32, {util::PageAddress::make_initial_page_address(), {}}),
+		  swapout_page_sets(4, {util::PageAddress::make_initial_page_address(), {}}),
 		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0), page_address_ipqueue(oid) {
 	}
 
@@ -296,13 +296,16 @@ namespace osprey::memprog {
 			} else {
 				if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity() / 2) {
 					this->page_address_ipqueue.unpause();
-					while (this->page_address_ipqueue.size() == 0) {
-						std::this_thread::yield();
+					if (!this->wait_for_ipqueue(10000)) {
+						std::cerr << "Failed to wait for ipqueue" << std::endl;
+						page_address = util::PageAddress::make_exiting_page_address();
 					}
 				}
 
-				page_address = this->page_address_ipqueue.front();
-				this->page_address_ipqueue.pop();
+				if (this->page_address_ipqueue.size() > 0) {
+					page_address = this->page_address_ipqueue.front();
+					this->page_address_ipqueue.pop();
+				}
 			}
 
 			if (page_address.is_exiting_page_address()) {
@@ -551,6 +554,11 @@ namespace osprey::memprog {
 	}
 
 	void Buffered3POProgrammer::bootstrap() {
+		if (!this->wait_for_ipqueue(10000)) {
+			std::cerr << "Failed to wait for ipqueue" << std::endl;
+			return;
+		}
+
 		util::PageAddress page_access = util::PageAddress::make_initial_page_address();
 		do {
 			this->update_swapin_page_sets({{"page_access", page_access}});

@@ -186,6 +186,21 @@ namespace osprey::memprog {
 		void update_swapin_page_sets(std::map<std::string, std::any> args);
 		std::size_t update_swapout_page_sets(std::map<std::string, std::any> args);
 
+		inline bool wait_for_ipqueue(const std::int64_t timeout) {
+			std::int64_t count = 0;
+			if (!this->page_address_ipqueue.valid()) {
+				return false;
+			}
+			while (this->page_address_ipqueue.size() == 0) {
+				count++;
+				if (timeout >= 0 && count > timeout) {
+					return false;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			return true;
+		}
+
 		inline bool is_thread_local_page_address(std::uintptr_t page_address) const {
 			return (
 				page_address >= (lib::content_oblivious_memory_region_base +
