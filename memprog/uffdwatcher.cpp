@@ -59,6 +59,15 @@ namespace osprey::memprog {
 			close(this->fault_fd);
 		}
 
+		void clear_stats() override {
+			this->mprot_uffd_latencies.clear();
+			this->total_uffd_latencies.clear();
+			this->page_fault_latencies.clear();
+			for (std::pair<const std::uint32_t, std::unique_ptr<AccessHandler>>& handler : this->handlers_) {
+				handler.second->clear_stats();
+			}
+		}
+
 		void bootstrap_thread(std::uint32_t tid) override {
 			this->get_handler(tid)->bootstrap();
 		}

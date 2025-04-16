@@ -108,6 +108,13 @@ namespace osprey::util {
 			}
 		}
 
+		void clear() {
+			this->stat_max = 0;
+			this->stat_sum = 0;
+			this->stat_min = 0;
+			this->stat_count = 0;
+		}
+
 	private:
 		std::uint64_t stat_max;
 		std::uint64_t stat_sum;

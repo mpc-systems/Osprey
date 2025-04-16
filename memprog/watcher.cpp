@@ -105,4 +105,10 @@ namespace osprey::memprog {
 			watcher->bootstrap_thread(tid);
 		}
 	}
+
+	void clear_stats() {
+		if (watcher != nullptr) {
+			watcher->clear_stats();
+		}
+	}
 }

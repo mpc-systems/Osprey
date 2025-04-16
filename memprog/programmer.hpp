@@ -57,6 +57,18 @@ namespace osprey::memprog {
 		virtual ~MemoryProgrammer();
 		void clean_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 
+		virtual void clear_stats() override {
+			this->clean_latencies.clear();
+			this->reclaim_latencies.clear();
+			this->prefetch_latencies.clear();
+			this->prefault_latencies.clear();
+			this->madv_willneed_latencies.clear();
+			this->madv_pageout_latencies.clear();
+			this->madv_reclaim_latencies.clear();
+			this->madv_populate_latencies.clear();
+			this->update_page_set_latencies.clear();
+		}
+
 	protected:
 		void prefetch_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size);
 		void prefault_pages(std::uintptr_t page_address, std::size_t page_size = lib::page_size, bool write = false);
@@ -66,8 +78,6 @@ namespace osprey::memprog {
 		util::DisjointLatencyStreamStats reclaim_latencies;
 		util::DisjointLatencyStreamStats prefetch_latencies;
 		util::DisjointLatencyStreamStats prefault_latencies;
-		util::DisjointLatencyStreamStats pause_latencies;
-		util::DisjointLatencyStreamStats unpause_latencies;
 
 		util::DisjointLatencyStreamStats madv_willneed_latencies;
 		util::DisjointLatencyStreamStats madv_populate_latencies;

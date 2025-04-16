@@ -51,6 +51,7 @@ namespace osprey::memprog {
 			std::uint32_t tid, std::pair<std::uint64_t, util::PageAddress> page_address, PageAccessSource source
 		) = 0;
 		virtual void bootstrap_thread(std::uint32_t tid) = 0;
+		virtual void clear_stats() = 0;
 
 		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(std::uint32_t)> handler_factory);
 		void exit();
@@ -76,6 +77,7 @@ namespace osprey::memprog {
 	void watch_range(void* address, std::size_t length);
 	void unwatch_range(void* address, std::size_t length);
 	void bootstrap_thread(std::uint32_t tid);
+	void clear_stats();
 }
 
 #endif
