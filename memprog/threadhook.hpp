@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <iostream>
+#include <cstdint>
 
 namespace osprey::memprog {
 	std::uint32_t getoid(std::uint32_t tid);

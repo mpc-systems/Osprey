@@ -252,8 +252,8 @@ namespace osprey::memprog {
 		  pause_watching(pause_watching), unpause_watching(unpause_watching),
 		  key_page_address(util::PageAddress::make_initial_page_address()), iteration_count(0),
 		  programming_complete(false), swapout_read_page_buffer(), swapout_write_page_buffer(),
-		  swapin_page_sets(32, {util::PageAddress::make_initial_page_address(), {}}),
-		  swapout_page_sets(4, {util::PageAddress::make_initial_page_address(), {}}),
+		  swapin_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
+		  swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
 		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0), page_address_ipqueue(oid) {
 	}
 
@@ -547,7 +547,7 @@ namespace osprey::memprog {
 	}
 
 	void Buffered3POProgrammer::bootstrap() {
-		if (!this->wait_for_ipqueue(10000)) {
+		if (!this->wait_for_ipqueue(100000)) {
 			std::cerr << "Failed to wait for ipqueue" << std::endl;
 			return;
 		}
