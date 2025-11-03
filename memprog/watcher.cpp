@@ -46,6 +46,10 @@ namespace osprey::memprog {
 	PageFaultWatcher::~PageFaultWatcher() {
 	}
 
+	int PageFaultWatcher::getpkey(std::uint32_t tid) {
+		return this->get_handler(tid)->getpkey();
+	}
+
 	void
 	PageFaultWatcher::set_handler_factory(std::function<std::unique_ptr<AccessHandler>(std::uint32_t)> handler_factory
 	) {
@@ -110,5 +114,9 @@ namespace osprey::memprog {
 		if (watcher != nullptr) {
 			watcher->clear_stats();
 		}
+	}
+
+	int getpkey(int tid) {
+		return watcher->getpkey(tid);
 	}
 }

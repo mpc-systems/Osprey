@@ -205,6 +205,7 @@ namespace osprey::memprog {
 					mprot_info.range.start = util::PageAddress::mask_page_address(msg.arg.pagefault.address);
 					mprot_info.range.len = osprey::lib::page_size;
 					mprot_info.prot = PROT_READ | PROT_WRITE;
+					mprot_info.pkey = 0;
 
 					this->mprot_uffd_latencies.start_event();
 					if (ioctl(this->fault_fd, UFFDIO_MPROT, &mprot_info) == -1) {

@@ -247,7 +247,7 @@ namespace osprey::memprog {
 		std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::function<void()> pause_watching,
 		std::function<void()> unpause_watching
 	)
-		: MemoryProgrammer(target_pid), tid(tid), oid(getoid(tid)), mem_limit_low(mem_limit_low),
+		: MemoryProgrammer(target_pid), tid(tid), oid(getoid(tid)), pkey(pkey_alloc(0, 0)), mem_limit_low(mem_limit_low),
 		  mem_limit_high(mem_limit_high), mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
 		  pause_watching(pause_watching), unpause_watching(unpause_watching),
 		  key_page_address(util::PageAddress::make_initial_page_address()), iteration_count(0),
@@ -255,6 +255,10 @@ namespace osprey::memprog {
 		  swapin_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
 		  swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
 		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0), page_address_ipqueue(oid) {
+
+		if (this->pkey == -1 || this->pkey == 0) {
+			throw std::system_error(errno, std::generic_category(), "pkey_alloc()");
+		}
 	}
 
 	Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -358,8 +362,8 @@ namespace osprey::memprog {
 		}
 
 		this->key_page_address = this->prefault_page_set().first;
-		mprotect(
-			reinterpret_cast<void*>(static_cast<std::uintptr_t>(this->key_page_address)), lib::page_size, PROT_NONE
+		pkey_mprotect(
+			reinterpret_cast<void*>(static_cast<std::uintptr_t>(this->key_page_address)), lib::page_size, PROT_READ | PROT_WRITE, this->pkey
 		);
 	}
 

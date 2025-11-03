@@ -53,7 +53,28 @@
 namespace osprey::lib {
 	constexpr const char aliased_segment_path[] = "/dev/aliased";
 
-	class PageAddressAllocator {
+	static inline void wrpkru(uint32_t pkru)
+	{
+	uint32_t ecx = 0, edx = 0;
+	__asm__ volatile (
+		"wrpkru\n\t"
+		:
+		: "a"(pkru), "c"(ecx), "d"(edx)
+		: "memory");
+	}
+
+	static inline uint32_t rdpkru(void)
+	{
+		uint32_t eax, edx;
+		uint32_t ecx = 0;
+		__asm__ volatile (
+			"rdpkru\n\t"
+			: "=a"(eax), "=d"(edx)
+			: "c"(ecx));
+		return eax;
+	}
+
+class PageAddressAllocator {
 	public:
 		PageAddressAllocator()
 			: tid(gettid()), oid(memprog::getoid(tid)),
@@ -61,8 +82,12 @@ namespace osprey::lib {
 				  content_oblivious_memory_region_base + (content_oblivious_memory_region_size >> 6) * oid
 			  ),
 			  next_page_to_allocate(thread_content_oblivious_memory_region_base) {
-			std::cerr << "Thread " << tid << " oid " << oid << " content oblivious memory region base: " << std::hex
-					  << thread_content_oblivious_memory_region_base << std::dec << std::endl;
+			int pkey = memprog::getpkey(tid);
+			if (pkey != -1 && pkey != 0) {
+				wrpkru(0x3u << (pkey * 2));
+				std::cerr << "Thread " << tid << " oid " << oid << " pkey " << pkey << " pkru " << rdpkru()
+					<< " content oblivious memory region base " << std::hex << thread_content_oblivious_memory_region_base << std::dec << std::endl;
+			}
 		}
 
 		inline std::uintptr_t get_thread_content_oblivious_memory_region_base() const {

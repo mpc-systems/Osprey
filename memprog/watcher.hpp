@@ -53,6 +53,7 @@ namespace osprey::memprog {
 		virtual void bootstrap_thread(std::uint32_t tid) = 0;
 		virtual void clear_stats() = 0;
 
+		int getpkey(std::uint32_t tid);
 		void set_handler_factory(std::function<std::unique_ptr<AccessHandler>(std::uint32_t)> handler_factory);
 		void exit();
 		bool exited() const;
@@ -78,6 +79,7 @@ namespace osprey::memprog {
 	void unwatch_range(void* address, std::size_t length);
 	void bootstrap_thread(std::uint32_t tid);
 	void clear_stats();
+	int getpkey(int tid);
 }
 
 #endif

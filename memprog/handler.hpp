@@ -51,6 +51,10 @@ namespace osprey::memprog {
 		virtual bool paused() {
 			return false;
 		}
+
+		virtual int getpkey() {
+			return -1;
+		}
 	};
 
 	class NoOpSinkHandler final : public AccessHandler {

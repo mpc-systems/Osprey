@@ -107,6 +107,10 @@ namespace osprey::memprog {
 		void finish() override;
 		void bootstrap() override;
 
+		int getpkey() override {
+			return this->pkey;
+		}
+
 		inline util::PageAddress get_key_page_address() const {
 			return this->key_page_address;
 		}
@@ -114,6 +118,7 @@ namespace osprey::memprog {
 	private:
 		const std::uint32_t tid;
 		const std::uint32_t oid;
+		const std::int32_t pkey;
 
 		const std::size_t mem_limit_low;
 		const std::size_t mem_limit_high;
