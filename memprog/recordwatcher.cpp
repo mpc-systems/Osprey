@@ -91,6 +91,8 @@ namespace osprey::memprog {
 				}
 			}
 
+			std::cerr << "Existed watcher thread, draining remaining page faults..." << std::endl;
+
 			pftracer.consume_rb();
 			for (std::pair<const std::uint32_t, std::unique_ptr<AccessHandler>>& microset_tracer : this->handlers_) {
 				std::pair<RecordQueue, FaultQueue>& thread_page_accesses = this->page_accesses[microset_tracer.first];

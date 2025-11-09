@@ -8,6 +8,13 @@ namespace osprey::lib {
 		Recorder() : tid(static_cast<std::uint32_t>(gettid())) {
 		}
 
+		~Recorder() {
+			std::cerr << "Recorder for thread " << this->tid << " destroyed" << std::endl;
+			this->access_page(std::make_pair(
+				std::numeric_limits<std::uint64_t>::max(), util::PageAddress::make_exiting_page_address()
+			));
+		}
+
 		void access_page(std::pair<std::uint64_t, util::PageAddress> page_access) {
 			memprog::access_page(this->tid, page_access, memprog::PageAccessSource::RECORD);
 		}

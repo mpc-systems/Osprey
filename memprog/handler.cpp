@@ -89,6 +89,8 @@ namespace osprey::memprog {
 			}
 			this->page_address_ipqueue.push(util::PageAddress::make_exiting_page_address());
 
+			std::cerr << "Made exiting page address" << std::endl;
+
 			this->page_address_ipqueue.deconstruct();
 		}
 
