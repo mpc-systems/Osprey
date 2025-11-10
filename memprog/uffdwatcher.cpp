@@ -185,21 +185,6 @@ namespace osprey::memprog {
 				p->handle_access(page_address);
 				this->page_fault_latencies.finish_event();
 
-				bool all_unmapped;
-				do {
-					all_unmapped = true;
-					for (std::pair<const std::uint32_t, std::unique_ptr<AccessHandler>>& handler : this->handlers_) {
-						Buffered3POProgrammer* programmer = dynamic_cast<Buffered3POProgrammer*>(handler.second.get());
-						util::PageAddress prog_key_page_address = programmer->get_key_page_address();
-						if (prog_key_page_address == page_address) {
-							std::cerr << "Thread " << ptid << " accessing thread " << handler.first << "'s key page "
-									  << std::hex << prog_key_page_address << std::dec << std::endl;
-							programmer->handle_access(prog_key_page_address);
-							all_unmapped = false;
-						}
-					}
-				} while (!all_unmapped);
-
 				if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_ACCESS) != 0) {
 					struct uffdio_mprot mprot_info;
 					mprot_info.range.start = util::PageAddress::mask_page_address(msg.arg.pagefault.address);
