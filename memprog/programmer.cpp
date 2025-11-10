@@ -57,7 +57,9 @@ namespace osprey::memprog {
 		: clean_latencies("clean", true), reclaim_latencies("reclaim", true), prefetch_latencies("prefetch", true),
 		  prefault_latencies("prefault", true), madv_willneed_latencies("madv_willneed", true),
 		  madv_populate_latencies("madv_populate", true), madv_pageout_latencies("madv_pageout", true),
-		  madv_reclaim_latencies("madv_reclaim", true), update_page_set_latencies("update_page_set", true) {
+		  madv_reclaim_latencies("madv_reclaim", true), update_swapin_page_set_latencies("update_swapin_page_set", true),
+		  update_swapout_page_set_latencies("update_swapout_page_set", true),
+		  generate_page_set_latencies("generate_page_set", true), pkey_mprotect_latencies("pkey_mprotect", true) {
 		if (target_pid <= 0) {
 			this->pagemap_fd = open("/proc/self/pagemap", O_RDONLY);
 			if (this->pagemap_fd == -1) {
@@ -259,6 +261,12 @@ namespace osprey::memprog {
 		if (this->pkey == -1 || this->pkey == 0) {
 			throw std::system_error(errno, std::generic_category(), "pkey_alloc()");
 		}
+
+		if (pthread_create_origin(
+				&(this->async_handle_access_thread), nullptr,
+				&Buffered3POProgrammer::async_handle_access_thread_func, this) != 0) {
+			throw std::system_error(errno, std::generic_category(), "async_handle_access_thread_create");
+		}
 	}
 
 	Buffered3POProgrammer::~Buffered3POProgrammer() {
@@ -268,6 +276,11 @@ namespace osprey::memprog {
 		} else {
 			std::cout << "lost synchronization" << std::endl;
 		}
+		if (pthread_cancel(this->async_handle_access_thread) != 0) {
+			std::cerr << "Failed to cancel async handle access thread" << std::endl;
+			pthread_kill(this->async_handle_access_thread, SIGKILL);
+		}
+		pthread_join(this->async_handle_access_thread, nullptr);
 	}
 
 	void Buffered3POProgrammer::handle_mem_overmax() {
@@ -297,7 +310,7 @@ namespace osprey::memprog {
 			if (!this->page_address_ipqueue.valid()) {
 				page_address = util::PageAddress::make_exiting_page_address();
 			} else {
-				if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity() / 2) {
+				if (this->page_address_ipqueue.size() * 4 < this->page_address_ipqueue.capacity() * 3) {
 					this->page_address_ipqueue.unpause();
 					if (!this->wait_for_ipqueue(10000)) {
 						std::cerr << "Failed to wait for ipqueue" << std::endl;
@@ -346,8 +359,10 @@ namespace osprey::memprog {
 
 	void Buffered3POProgrammer::update_swapin_page_sets(std::map<std::string, std::any> args) {
 		util::PageAddress page_access = any_cast<util::PageAddress>(args.at("page_access"));
+		this->generate_page_set_latencies.start_event();
 		std::pair<util::PageAddress, std::set<util::PageAddress>> prefaulted_page_set =
 			std::move(this->swapin_page_sets.push(std::move(this->generate_page_set())));
+		this->generate_page_set_latencies.finish_event();
 		for (const auto& page_address : prefaulted_page_set.second) {
 			if (page_address.is_write_page_address()) {
 				this->swapout_write_page_buffer.push(page_address);
@@ -362,9 +377,11 @@ namespace osprey::memprog {
 		}
 
 		this->key_page_address = this->prefault_page_set().first;
+		this->pkey_mprotect_latencies.start_event();
 		pkey_mprotect(
 			reinterpret_cast<void*>(static_cast<std::uintptr_t>(this->key_page_address)), lib::page_size, PROT_READ | PROT_WRITE, this->pkey
 		);
+		this->pkey_mprotect_latencies.finish_event();
 	}
 
 	std::size_t Buffered3POProgrammer::update_swapout_page_sets(std::map<std::string, std::any> args) {
@@ -511,9 +528,9 @@ namespace osprey::memprog {
 		if (this->key_page_address.is_initial_page_address() || this->key_page_address == page_access) {
 			std::size_t rss_kb_swapout = 0;
 			do {
-				this->update_page_set_latencies.start_event();
+				this->update_swapin_page_set_latencies.start_event();
 				this->update_swapin_page_sets({{"page_access", page_access}});
-				this->update_page_set_latencies.finish_event();
+				this->update_swapin_page_set_latencies.finish_event();
 
 				this->prefetch_latencies.start_event();
 				this->process_prefetch_page_set({});
@@ -523,9 +540,9 @@ namespace osprey::memprog {
 				this->process_prefault_page_set({{"page_access", page_access}});
 				this->prefault_latencies.finish_event();
 
-				this->update_page_set_latencies.start_event();
+				this->update_swapout_page_set_latencies.start_event();
 				rss_kb_swapout += this->update_swapout_page_sets({});
-				this->update_page_set_latencies.finish_event();
+				this->update_swapout_page_set_latencies.finish_event();
 
 				this->clean_latencies.start_event();
 				this->process_clean_page_set({});
@@ -544,6 +561,24 @@ namespace osprey::memprog {
 			// std::cerr << "key page address 0x" << std::hex << this->key_page_address << " does not match page access
 			// 0x"
 			//           << page_access << std::dec << std::endl;
+		}
+	}
+
+	void Buffered3POProgrammer::async_handle_access_with_callback(util::PageAddress page_access, std::function<void()> callback) {
+		this->async_handle_access_queue.push({page_access, callback});
+	}
+
+	void *Buffered3POProgrammer::async_handle_access_thread_func(void* arg) {
+		Buffered3POProgrammer* programmer = reinterpret_cast<Buffered3POProgrammer*>(arg);
+		while (true) {
+			pthread_testcancel();
+
+			if (programmer->async_handle_access_queue.empty()) {
+				continue;
+			}
+			std::pair<util::PageAddress, std::function<void()>> item = programmer->async_handle_access_queue.pop();
+			programmer->handle_access(item.first);
+			item.second();
 		}
 	}
 

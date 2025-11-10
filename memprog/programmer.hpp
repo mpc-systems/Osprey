@@ -38,6 +38,7 @@
 #include "lib/page_allocator.hpp"
 #include "memprog/circbuffer.hpp"
 #include "memprog/handler.hpp"
+#include "memprog/threadhook.hpp"
 #include "memprog/watcher.hpp"
 #include "util/address.hpp"
 #include "util/fifoset.hpp"
@@ -66,7 +67,10 @@ namespace osprey::memprog {
 			this->madv_pageout_latencies.clear();
 			this->madv_reclaim_latencies.clear();
 			this->madv_populate_latencies.clear();
-			this->update_page_set_latencies.clear();
+			this->update_swapin_page_set_latencies.clear();
+			this->update_swapout_page_set_latencies.clear();
+			this->generate_page_set_latencies.clear();
+			this->pkey_mprotect_latencies.clear();
 		}
 
 	protected:
@@ -84,8 +88,11 @@ namespace osprey::memprog {
 		util::DisjointLatencyStreamStats madv_pageout_latencies;
 		util::DisjointLatencyStreamStats madv_reclaim_latencies;
 
-		util::DisjointLatencyStreamStats update_page_set_latencies;
+		util::DisjointLatencyStreamStats update_swapin_page_set_latencies;
+		util::DisjointLatencyStreamStats update_swapout_page_set_latencies;
 
+		util::DisjointLatencyStreamStats generate_page_set_latencies;
+		util::DisjointLatencyStreamStats pkey_mprotect_latencies;
 	private:
 		int target_fd;
 		int pagemap_fd;
@@ -104,6 +111,7 @@ namespace osprey::memprog {
 		virtual ~Buffered3POProgrammer();
 
 		void handle_access(util::PageAddress page_access) override;
+		void async_handle_access_with_callback(util::PageAddress page_address, std::function<void()> callback) override;
 		void finish() override;
 		void bootstrap() override;
 
@@ -145,6 +153,9 @@ namespace osprey::memprog {
 		std::size_t prev_rss_kb_swapout;
 
 		util::InterProcessQueue<util::PageAddress, false> page_address_ipqueue;
+
+		pthread_t async_handle_access_thread;
+		util::SPSCQueue<std::pair<util::PageAddress, std::function<void()>>> async_handle_access_queue;
 
 		inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() {
 			return this->swapin_page_sets[this->swapin_page_sets.capacity() - 1];
@@ -200,6 +211,7 @@ namespace osprey::memprog {
 		std::pair<util::PageAddress, std::set<util::PageAddress>> generate_page_set();
 		void update_swapin_page_sets(std::map<std::string, std::any> args);
 		std::size_t update_swapout_page_sets(std::map<std::string, std::any> args);
+		static void *async_handle_access_thread_func(void *arg);
 
 		inline bool wait_for_ipqueue(const std::int64_t timeout) {
 			std::int64_t count = 0;

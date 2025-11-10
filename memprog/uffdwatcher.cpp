@@ -152,10 +152,10 @@ namespace osprey::memprog {
 			return nullptr;
 		}
 
-		bool handle_pending_faults(std::size_t batch_size = 8) {
+		bool handle_pending_faults() {
 			this->total_uffd_latencies.start_event();
 
-			struct uffd_msg msgs[batch_size];
+			struct uffd_msg msgs[8];
 			ssize_t read_size = read(this->fault_fd, msgs, sizeof(msgs));
 			if (read_size == 0) {
 				std::cerr << "EOF on userfaultfd fd" << std::endl;
@@ -182,28 +182,28 @@ namespace osprey::memprog {
 					page_address.mark_write_page_address();
 				}
 				Buffered3POProgrammer* p = dynamic_cast<Buffered3POProgrammer*>(this->get_handler(ptid).get());
-				p->handle_access(page_address);
-				this->page_fault_latencies.finish_event();
+				p->async_handle_access_with_callback(page_address, [this, msg]() {
+					if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_ACCESS) != 0) {
+						struct uffdio_mprot mprot_info;
+						mprot_info.range.start = util::PageAddress::mask_page_address(msg.arg.pagefault.address);
+						mprot_info.range.len = osprey::lib::page_size;
+						mprot_info.prot = PROT_READ | PROT_WRITE;
+						mprot_info.pkey = 0;
 
-				if ((msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_ACCESS) != 0) {
-					struct uffdio_mprot mprot_info;
-					mprot_info.range.start = util::PageAddress::mask_page_address(msg.arg.pagefault.address);
-					mprot_info.range.len = osprey::lib::page_size;
-					mprot_info.prot = PROT_READ | PROT_WRITE;
-					mprot_info.pkey = 0;
-
-					this->mprot_uffd_latencies.start_event();
-					if (ioctl(this->fault_fd, UFFDIO_MPROT, &mprot_info) == -1) {
-						if (errno == ESRCH) {
-							/* Process exited. */
-							return true;
-						} else {
-							// std::cerr << "ioctl(UFFDIO_MPROT) failed: " << std::strerror(errno) << std::endl;
-							throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_MPROT)");
+						this->mprot_uffd_latencies.start_event();
+						if (ioctl(this->fault_fd, UFFDIO_MPROT, &mprot_info) == -1) {
+							if (errno == ESRCH) {
+								/* Process exited. */
+								return true;
+							} else {
+								// std::cerr << "ioctl(UFFDIO_MPROT) failed: " << std::strerror(errno) << std::endl;
+								throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_MPROT)");
+							}
 						}
+						this->mprot_uffd_latencies.finish_event();
 					}
-					this->mprot_uffd_latencies.finish_event();
-				}
+				});
+				this->page_fault_latencies.finish_event();
 			}
 
 			this->total_uffd_latencies.finish_event();

@@ -19,7 +19,7 @@
 
 namespace osprey::util {
 
-	template <typename T, bool producer, size_t QUEUE_SIZE = 1024 * 1024>
+	template <typename T, bool producer, size_t QUEUE_SIZE = 1024 * 1024 * 8>
 	class InterProcessQueue {
 	private:
 		const std::string QUEUE_NAME_BASE = std::string(std::getenv("OSPREY_TRACE_FILEBASE"));

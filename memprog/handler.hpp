@@ -25,6 +25,8 @@
 #include <ostream>
 #include <queue>
 #include <string>
+#include <atomic>
+#include <functional>
 
 #include "util/address.hpp"
 #include "util/fixedvector.hpp"
@@ -40,6 +42,9 @@ namespace osprey::memprog {
 		virtual void finish() = 0;
 
 		virtual void handle_remain_access(util::PageAddress page_address) {
+		}
+
+		virtual void async_handle_access_with_callback(util::PageAddress page_address, std::function<void()> callback) {
 		}
 
 		virtual void clear_stats() {
