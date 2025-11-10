@@ -10,8 +10,11 @@ namespace osprey::lib {
 
 		~Recorder() {
 			std::cerr << "Recorder for thread " << this->tid << " destroyed" << std::endl;
+			struct timespec ts;
+			clock_gettime(CLOCK_MONOTONIC, &ts);
+			std::uint64_t timestamp = ts.tv_sec * 1000000000 + ts.tv_nsec;
 			this->access_page(std::make_pair(
-				std::numeric_limits<std::uint64_t>::max(), util::PageAddress::make_exiting_page_address()
+				timestamp, util::PageAddress::make_exiting_page_address()
 			));
 		}
 

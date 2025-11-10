@@ -299,7 +299,7 @@ namespace osprey::memprog {
 			} else {
 				if (this->page_address_ipqueue.size() < this->page_address_ipqueue.capacity() / 2) {
 					this->page_address_ipqueue.unpause();
-					if (!this->wait_for_ipqueue(100)) {
+					if (!this->wait_for_ipqueue(10000)) {
 						std::cerr << "Failed to wait for ipqueue" << std::endl;
 						page_address = util::PageAddress::make_exiting_page_address();
 					}
@@ -551,7 +551,7 @@ namespace osprey::memprog {
 	}
 
 	void Buffered3POProgrammer::bootstrap() {
-		if (!this->wait_for_ipqueue(1000)) {
+		if (!this->wait_for_ipqueue(100000)) {
 			std::cerr << "Failed to wait for ipqueue" << std::endl;
 			return;
 		}

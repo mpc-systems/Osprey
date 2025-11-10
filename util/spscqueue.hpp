@@ -170,6 +170,13 @@ namespace osprey::util {
 			tail_.store((tail_.load(std::memory_order_relaxed) + 1) % Capacity, std::memory_order_release);
 		}
 
+		T back() {
+			if (empty())
+				throw std::runtime_error("Queue is empty");
+			size_t tail_index = (tail_.load(std::memory_order_acquire) + Capacity - 1) % Capacity;
+			return *reinterpret_cast<T*>(&buffer_[tail_index]);
+		}
+
 		T pop() {
 			if (empty())
 				throw std::runtime_error("Queue is empty");
