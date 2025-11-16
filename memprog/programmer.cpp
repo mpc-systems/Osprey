@@ -570,10 +570,16 @@ namespace osprey::memprog {
 
 	void *Buffered3POProgrammer::async_handle_access_thread_func(void* arg) {
 		Buffered3POProgrammer* programmer = reinterpret_cast<Buffered3POProgrammer*>(arg);
+		std::uint32_t cpuid = memprog::get_thread_affinity_cpuid(programmer->gettargettid());
+		memprog::set_thread_affinity_cpuid(pthread_self(), cpuid);
+
+		std::cerr << "[Buffered 3PO Programmer] Async handle access for thread " << programmer->gettargettid() << " started on CPU " << cpuid << std::endl;
+
 		while (true) {
 			pthread_testcancel();
 
 			if (programmer->async_handle_access_queue.empty()) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 				continue;
 			}
 			std::pair<util::PageAddress, std::function<void()>> item = programmer->async_handle_access_queue.pop();

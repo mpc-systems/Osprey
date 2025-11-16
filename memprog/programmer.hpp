@@ -123,6 +123,10 @@ namespace osprey::memprog {
 			return this->key_page_address;
 		}
 
+		int gettargettid() const {
+			return this->tid;
+		}
+
 	private:
 		const std::uint32_t tid;
 		const std::uint32_t oid;
