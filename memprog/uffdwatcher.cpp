@@ -192,7 +192,6 @@ namespace osprey::memprog {
 						mprot_info.pkey = 0;
 
 						this->mprot_uffd_latencies.start_event();
-						// this->uffd_lock->lock_high();
 						if (ioctl(this->fault_fd, UFFDIO_MPROT, &mprot_info) == -1) {
 							if (errno == ESRCH) {
 								/* Process exited. */
@@ -202,7 +201,6 @@ namespace osprey::memprog {
 								throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_MPROT)");
 							}
 						}
-						// this->uffd_lock->unlock_high();
 						this->mprot_uffd_latencies.finish_event();
 					}
 				});

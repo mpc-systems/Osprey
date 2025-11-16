@@ -533,15 +533,11 @@ namespace osprey::memprog {
 				this->update_swapin_page_set_latencies.finish_event();
 
 				this->prefetch_latencies.start_event();
-				this->madvise_lock_low();
 				this->process_prefetch_page_set({});
-				this->madvise_unlock_low();
 				this->prefetch_latencies.finish_event();
 
 				this->prefault_latencies.start_event();
-				this->madvise_lock_low();
 				this->process_prefault_page_set({{"page_access", page_access}});
-				this->madvise_unlock_low();
 				this->prefault_latencies.finish_event();
 
 				this->update_swapout_page_set_latencies.start_event();
@@ -549,15 +545,11 @@ namespace osprey::memprog {
 				this->update_swapout_page_set_latencies.finish_event();
 
 				this->clean_latencies.start_event();
-				this->madvise_lock_low();
 				this->process_clean_page_set({});
-				this->madvise_unlock_low();
 				this->clean_latencies.finish_event();
 
 				this->reclaim_latencies.start_event();
-				this->madvise_lock_low();
 				this->process_reclaim_page_set({});
-				this->madvise_unlock_low();
 				this->reclaim_latencies.finish_event();
 			} while (this->key_page_address.is_invalid_page_address() &&
 					 (this->key_page_address.is_skipped_page_address() ||
