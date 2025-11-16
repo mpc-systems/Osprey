@@ -18,6 +18,7 @@
 #include "memprog/programmer.hpp"
 #include "memprog/threadhook.hpp"
 #include "memprog/watcher.hpp"
+#include "util/prioritylock.hpp"
 
 namespace osprey::memprog {
 	/**
@@ -29,7 +30,7 @@ namespace osprey::memprog {
 		UFFDWatcher(const std::string& label = "")
 			: PageFaultWatcher(), fault_fd(syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK)),
 			  page_fault_latencies(label + "Page Fault", true), mprot_uffd_latencies(label + "MPROT-UFFD", true),
-			  total_uffd_latencies(label + "Total UFFD", true) {
+			  total_uffd_latencies(label + "Total UFFD", true), uffd_lock(std::make_shared<util::PriorityLock>()) {
 			if (this->fault_fd == -1) {
 				throw std::system_error(errno, std::generic_category(), "syscall(SYS_userfaultfd)");
 			}
@@ -191,6 +192,7 @@ namespace osprey::memprog {
 						mprot_info.pkey = 0;
 
 						this->mprot_uffd_latencies.start_event();
+						// this->uffd_lock->lock_high();
 						if (ioctl(this->fault_fd, UFFDIO_MPROT, &mprot_info) == -1) {
 							if (errno == ESRCH) {
 								/* Process exited. */
@@ -200,6 +202,7 @@ namespace osprey::memprog {
 								throw std::system_error(errno, std::generic_category(), "ioctl(UFFDIO_MPROT)");
 							}
 						}
+						// this->uffd_lock->unlock_high();
 						this->mprot_uffd_latencies.finish_event();
 					}
 				});
@@ -233,7 +236,7 @@ namespace osprey::memprog {
 					const lib::Environment& env = lib::Environment::get();
 					return std::make_unique<memprog::Buffered3POProgrammer>(
 						-1, tid, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
-						env.get_batch_size(),
+						env.get_batch_size(), this->uffd_lock,
 						[this]() {
 							this->pause_watching();
 						},
@@ -256,6 +259,8 @@ namespace osprey::memprog {
 		util::DisjointLatencyStreamStats page_fault_latencies;
 		util::DisjointLatencyStreamStats total_uffd_latencies;
 		util::DisjointLatencyStreamStats mprot_uffd_latencies;
+
+		std::shared_ptr<util::PriorityLock> uffd_lock;
 	};
 
 	std::unique_ptr<PageFaultWatcher> create_uffd_watcher() {

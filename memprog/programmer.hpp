@@ -44,6 +44,7 @@
 #include "util/fifoset.hpp"
 #include "util/ringqueue.hpp"
 #include "util/streamstats.hpp"
+#include "util/prioritylock.hpp"
 
 namespace osprey::memprog {
 	enum ProgrammerState {
@@ -105,8 +106,8 @@ namespace osprey::memprog {
 	public:
 		Buffered3POProgrammer(
 			pid_t target_pid, std::uint32_t tid, std::size_t mem_limit_low, std::size_t mem_limit_high,
-			std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::function<void()> pause_watching,
-			std::function<void()> unpause_watching
+			std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::weak_ptr<util::PriorityLock> madvise_lock,
+			std::function<void()> pause_watching, std::function<void()> unpause_watching
 		);
 		virtual ~Buffered3POProgrammer();
 
@@ -160,6 +161,8 @@ namespace osprey::memprog {
 
 		pthread_t async_handle_access_thread;
 		util::SPSCQueue<std::pair<util::PageAddress, std::function<void()>>> async_handle_access_queue;
+
+		std::weak_ptr<util::PriorityLock> madvise_lock;
 
 		inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() {
 			return this->swapin_page_sets[this->swapin_page_sets.capacity() - 1];
@@ -239,6 +242,18 @@ namespace osprey::memprog {
 				page_address < (lib::content_oblivious_memory_region_base +
 								(lib::content_oblivious_memory_region_size >> 6) * (this->oid + 1))
 			);
+		}
+
+		inline void madvise_lock_low() {
+			if (auto lock = this->madvise_lock.lock()) {
+				lock->lock_low();
+			}
+		}
+
+		inline void madvise_unlock_low() {
+			if (auto lock = this->madvise_lock.lock()) {
+				lock->unlock_low();
+			}
 		}
 	};
 }

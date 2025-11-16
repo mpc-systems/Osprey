@@ -246,12 +246,12 @@ namespace osprey::memprog {
 
 	Buffered3POProgrammer::Buffered3POProgrammer(
 		pid_t target_pid, std::uint32_t tid, std::size_t mem_limit_low, std::size_t mem_limit_high,
-		std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::function<void()> pause_watching,
-		std::function<void()> unpause_watching
+		std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::weak_ptr<util::PriorityLock> madvise_lock,
+		std::function<void()> pause_watching, std::function<void()> unpause_watching
 	)
 		: MemoryProgrammer(target_pid), tid(tid), oid(getoid(tid)), pkey(pkey_alloc(0, 0)), mem_limit_low(mem_limit_low),
 		  mem_limit_high(mem_limit_high), mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
-		  pause_watching(pause_watching), unpause_watching(unpause_watching),
+		  madvise_lock(madvise_lock), pause_watching(pause_watching), unpause_watching(unpause_watching),
 		  key_page_address(util::PageAddress::make_initial_page_address()), iteration_count(0),
 		  programming_complete(false), swapout_read_page_buffer(), swapout_write_page_buffer(),
 		  swapin_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
@@ -533,11 +533,15 @@ namespace osprey::memprog {
 				this->update_swapin_page_set_latencies.finish_event();
 
 				this->prefetch_latencies.start_event();
+				this->madvise_lock_low();
 				this->process_prefetch_page_set({});
+				this->madvise_unlock_low();
 				this->prefetch_latencies.finish_event();
 
 				this->prefault_latencies.start_event();
+				this->madvise_lock_low();
 				this->process_prefault_page_set({{"page_access", page_access}});
+				this->madvise_unlock_low();
 				this->prefault_latencies.finish_event();
 
 				this->update_swapout_page_set_latencies.start_event();
@@ -545,11 +549,15 @@ namespace osprey::memprog {
 				this->update_swapout_page_set_latencies.finish_event();
 
 				this->clean_latencies.start_event();
+				this->madvise_lock_low();
 				this->process_clean_page_set({});
+				this->madvise_unlock_low();
 				this->clean_latencies.finish_event();
 
 				this->reclaim_latencies.start_event();
+				this->madvise_lock_low();
 				this->process_reclaim_page_set({});
+				this->madvise_unlock_low();
 				this->reclaim_latencies.finish_event();
 			} while (this->key_page_address.is_invalid_page_address() &&
 					 (this->key_page_address.is_skipped_page_address() ||
