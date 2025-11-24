@@ -57,9 +57,9 @@ namespace osprey::memprog {
 		delete (struct hooked_arg*) hooked_arg;
 
 		osprey::memprog::osprey_ids[tid] = osprey::memprog::thread_counter.fetch_add(1);
+		std::uint32_t ncpu = std::thread::hardware_concurrency();
 		std::uint32_t cpuid =
-			(osprey::memprog::getoid(tid) * 2 + (int)lib::Environment::get().is_speculative_mode()) %
-			std::thread::hardware_concurrency();
+			(osprey::memprog::getoid(tid) * 2 + (int)lib::Environment::get().is_speculative_mode()) % ncpu + (ncpu / 2);
 		if (set_thread_affinity_cpuid(tid, cpuid) != 0) {
 			std::cerr << "Warning: failed to set CPU affinity for thread ID " << tid << std::endl;
 		}
