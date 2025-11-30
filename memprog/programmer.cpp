@@ -218,32 +218,6 @@ namespace osprey::memprog {
 	std::pair<std::chrono::steady_clock::time_point, std::size_t> rss_kb_cache = {
 		std::chrono::steady_clock::time_point(), 0};
 
-	std::size_t get_rss_kb(bool force_update) {
-		if (!force_update &&
-			std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - rss_kb_cache.first)
-					.count() < 1000) {
-			return rss_kb_cache.second;
-		}
-		std::ifstream stat_stream("/proc/self/stat", std::ios_base::in);
-
-		// dummy vars for leading entries in stat that we don't care about
-		std::string pid, comm, state, ppid, pgrp, session, tty_nr;
-		std::string tpgid, flags, minflt, cminflt, majflt, cmajflt;
-		std::string utime, stime, cutime, cstime, priority, nice;
-		std::string zero, itrealvalue, starttime, vsize;
-
-		std::size_t rss;
-
-		stat_stream >> pid >> comm >> state >> ppid >> pgrp >> session >> tty_nr >> tpgid >> flags >> minflt >>
-			cminflt >> majflt >> cmajflt >> utime >> stime >> cutime >> cstime >> priority >> nice >> zero >>
-			itrealvalue >> starttime >> vsize >> rss; // don't care about the rest
-
-		stat_stream.close();
-
-		rss_kb_cache = {std::chrono::steady_clock::now(), rss * (sysconf(_SC_PAGE_SIZE) / 1024)};
-		return rss_kb_cache.second;
-	}
-
 	Buffered3POProgrammer::Buffered3POProgrammer(
 		pid_t target_pid, std::uint32_t tid, std::size_t mem_limit_low, std::size_t mem_limit_high,
 		std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::weak_ptr<util::PriorityLock> madvise_lock,
@@ -254,9 +228,12 @@ namespace osprey::memprog {
 		  madvise_lock(madvise_lock), pause_watching(pause_watching), unpause_watching(unpause_watching),
 		  key_page_address(util::PageAddress::make_initial_page_address()), iteration_count(0),
 		  programming_complete(false), swapout_read_page_buffer(), swapout_write_page_buffer(),
-		  swapin_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
+		  swapin_page_sets(6, {util::PageAddress::make_initial_page_address(), {}}),
 		  swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
 		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0), page_address_ipqueue(oid) {
+		if (this->oid >= max_supported_threads) {
+			throw std::runtime_error("Exceeded maximum supported Osprey threads");
+		}
 
 		if (this->pkey == -1 || this->pkey == 0) {
 			throw std::system_error(errno, std::generic_category(), "pkey_alloc()");
@@ -281,6 +258,10 @@ namespace osprey::memprog {
 			pthread_kill(this->async_handle_access_thread, SIGKILL);
 		}
 		pthread_join(this->async_handle_access_thread, nullptr);
+	}
+
+	std::size_t Buffered3POProgrammer::get_rss_kb(bool force_update) {
+		return (this->swapout_read_page_buffer.size() + this->swapout_write_page_buffer.size()) * lib::page_size / 1024;
 	}
 
 	void Buffered3POProgrammer::handle_mem_overmax() {
@@ -366,8 +347,10 @@ namespace osprey::memprog {
 		for (const auto& page_address : prefaulted_page_set.second) {
 			if (page_address.is_write_page_address()) {
 				this->swapout_write_page_buffer.push(page_address);
+				this->swapout_read_page_buffer.erase(page_address);
 			} else {
 				this->swapout_read_page_buffer.push(page_address);
+				this->swapout_write_page_buffer.erase(page_address);
 			}
 		}
 

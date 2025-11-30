@@ -52,6 +52,16 @@ namespace osprey::util {
 			return map_.find(value) != map_.end();
 		}
 
+		std::size_t erase(const T& value) {
+			auto it = map_.find(value);
+			if (it != map_.end()) {
+				list_.erase(it->second);
+				map_.erase(it);
+				return 1;
+			}
+			return 0;
+		}
+
 		std::size_t size() const {
 			return list_.size();
 		}
