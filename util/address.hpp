@@ -74,6 +74,10 @@ namespace osprey::util {
 			return static_cast<std::uintptr_t>(*this) < static_cast<std::uintptr_t>(other);
 		}
 
+		inline PageAddress operator+(std::uintptr_t offset) const {
+			return PageAddress(this->page_address_ + offset);
+		}
+
 		inline bool is_invalid_page_address() const {
 			return this->page_address_ & invalid_page_address;
 		}

@@ -42,6 +42,7 @@
 #include "memprog/watcher.hpp"
 #include "util/address.hpp"
 #include "util/fifoset.hpp"
+#include "util/intervalset.hpp"
 #include "util/ringqueue.hpp"
 #include "util/streamstats.hpp"
 #include "util/prioritylock.hpp"
@@ -101,9 +102,6 @@ namespace osprey::memprog {
 		int pagemap_fd;
 	};
 
-	void merge_pages(const std::set<util::PageAddress>& pages, std::vector<struct iovec>& iovecs);
-	void merge_pages_rw(const std::set<util::PageAddress>& pages, std::vector<std::pair<bool, struct iovec>>& iovecs);
-
 	class Buffered3POProgrammer : public MemoryProgrammer {
 	public:
 		Buffered3POProgrammer(
@@ -152,8 +150,8 @@ namespace osprey::memprog {
 		util::FIFOSet<util::PageAddress> swapout_read_page_buffer;
 		util::FIFOSet<util::PageAddress> swapout_write_page_buffer;
 
-		util::RingQueue<std::pair<util::PageAddress, std::set<util::PageAddress>>> swapin_page_sets;
-		util::RingQueue<std::pair<util::PageAddress, std::set<util::PageAddress>>> swapout_page_sets;
+		util::RingQueue<std::pair<util::PageAddress, util::IntervalSet>> swapin_page_sets;
+		util::RingQueue<std::pair<util::PageAddress, util::IntervalSet>> swapout_page_sets;
 
 		ProgrammerState programmer_state;
 		std::size_t prev_rss_kb;
@@ -166,47 +164,40 @@ namespace osprey::memprog {
 
 		std::weak_ptr<util::PriorityLock> madvise_lock;
 
-		inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() {
+		inline std::pair<util::PageAddress, util::IntervalSet>& prefetch_page_set() {
 			return this->swapin_page_sets[this->swapin_page_sets.capacity() - 1];
 		}
 
-		inline std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() {
+		inline std::pair<util::PageAddress, util::IntervalSet>& prefault_page_set() {
 			return this->swapin_page_sets[0];
 		}
 
-		inline std::pair<util::PageAddress, std::set<util::PageAddress>>& clean_page_set() {
+		inline std::pair<util::PageAddress, util::IntervalSet>& clean_page_set() {
 			return this->swapout_page_sets[this->swapout_page_sets.capacity() - 1];
 		}
 
-		inline std::pair<util::PageAddress, std::set<util::PageAddress>>& reclaim_page_set() {
+		inline std::pair<util::PageAddress, util::IntervalSet>& reclaim_page_set() {
 			return this->swapout_page_sets[0];
 		}
 
-		inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& prefetch_page_set() const {
+		inline const std::pair<util::PageAddress, util::IntervalSet>& prefetch_page_set() const {
 			return this->swapin_page_sets[this->swapin_page_sets.capacity() - 1];
 		}
 
-		inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& prefault_page_set() const {
+		inline const std::pair<util::PageAddress, util::IntervalSet>& prefault_page_set() const {
 			return this->swapin_page_sets[0];
 		}
 
-		inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& clean_page_set() const {
+		inline const std::pair<util::PageAddress, util::IntervalSet>& clean_page_set() const {
 			return this->swapout_page_sets[this->swapout_page_sets.capacity() - 1];
 		}
 
-		inline const std::pair<util::PageAddress, std::set<util::PageAddress>>& reclaim_page_set() const {
+		inline const std::pair<util::PageAddress, util::IntervalSet>& reclaim_page_set() const {
 			return this->swapout_page_sets[0];
 		}
 
 		std::size_t get_rss_kb(bool force_update);
 		void handle_mem_overmax();
-		bool check_future_key_page_address(util::PageAddress page_access);
-		void exclude_future_accesses(std::set<util::PageAddress>& page_set);
-		bool is_future_access(util::PageAddress page_address);
-		bool is_uncleaned_page_address(util::PageAddress page_access) const;
-
-		bool invalid_page_set(const std::pair<util::PageAddress, std::set<util::PageAddress>>& page_set) const;
-		void invalidate_page_set(std::pair<util::PageAddress, std::set<util::PageAddress>>& page_set);
 
 		void process_prefetch_page_set(std::map<std::string, std::any> args);
 		void process_prefault_page_set(std::map<std::string, std::any> args);
@@ -215,10 +206,7 @@ namespace osprey::memprog {
 
 		void set_programmer_state(std::size_t rss_kb);
 
-		std::pair<util::PageAddress, std::set<util::PageAddress>>
-		get_unmap_page_address(const std::set<util::PageAddress>& generated_page_set);
-		std::set<util::PageAddress> get_unmap_page_set(std::set<util::PageAddress>& page_set);
-		std::pair<util::PageAddress, std::set<util::PageAddress>> generate_page_set();
+		std::pair<util::PageAddress, util::IntervalSet> generate_page_set();
 		void update_swapin_page_sets(std::map<std::string, std::any> args);
 		std::size_t update_swapout_page_sets(std::map<std::string, std::any> args);
 		static void *async_handle_access_thread_func(void *arg);

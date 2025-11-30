@@ -37,6 +37,28 @@
 #include "memprog/handler.hpp"
 
 namespace osprey::memprog {
+	void merge_pages(const std::set<util::PageAddress>& pages, std::vector<struct iovec>& iovecs) {
+		assert(iovecs.empty());
+		if (pages.empty()) {
+			return;
+		}
+
+		std::set<util::PageAddress>::const_iterator pages_it = pages.begin();
+		iovecs.push_back({reinterpret_cast<void*>(static_cast<std::uintptr_t>(*(pages_it))), lib::page_size});
+		++pages_it;
+
+		for (; pages_it != pages.end(); ++pages_it) {
+			struct iovec& iov = iovecs.back();
+			if (reinterpret_cast<std::uintptr_t>(iov.iov_base) + iov.iov_len ==
+				static_cast<std::uintptr_t>(*pages_it)) {
+				iov.iov_len += lib::page_size;
+			} else {
+				iovecs.push_back({reinterpret_cast<void*>(static_cast<std::uintptr_t>(*(pages_it))), lib::page_size});
+			}
+		}
+	}
+
+
 	MicrosetTracer::MicrosetTracer(
 		int target_process_fd, std::size_t window_size, std::unique_ptr<AccessHandler> next_handler
 	)
