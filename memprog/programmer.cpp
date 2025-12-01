@@ -240,10 +240,11 @@ namespace osprey::memprog {
 		iteration_indicator.mark_invalid_page_address();
 		iteration_indicator.mark_iterating_page_address();
 
-		this->swapout_buffer_mutex.lock();
-		this->swapout_read_page_buffer->push(iteration_indicator);
-		this->swapout_write_page_buffer->push(iteration_indicator);
-		this->swapout_buffer_mutex.unlock();
+		{
+			std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
+			this->swapout_read_page_buffer->push(iteration_indicator);
+			this->swapout_write_page_buffer->push(iteration_indicator);
+		}
 
 		util::IntervalSet page_set;
 		util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
@@ -344,46 +345,45 @@ namespace osprey::memprog {
 		if (this->programmer_state == ProgrammerState::CLEANING) {
 			while (check_counts < prefault_page_set_size * 2) {
 				check_counts++;
-				this->swapout_buffer_mutex.lock();
-				util::PageAddress page_address = this->swapout_read_page_buffer->front();
-				this->swapout_buffer_mutex.unlock();
+
 				std::uint32_t page_address_iteration = 0;
+				util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
+				std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
+
+				if (this->swapout_read_page_buffer->empty()) {
+					goto try_write_page;
+				}
+
+				page_address = this->swapout_read_page_buffer->front();
 				if (page_address.is_iterating_page_address()) {
 					page_address_iteration =
 						static_cast<std::uint32_t>(static_cast<std::uintptr_t>(page_address) >> lib::page_shift);
 					if (this->iteration_count - page_address_iteration < 2) {
 						goto try_write_page;
 					} else {
-						this->swapout_buffer_mutex.lock();
 						this->swapout_read_page_buffer->pop();
-						this->swapout_buffer_mutex.unlock();
 						continue;
 					}
 				} else {
-					this->swapout_buffer_mutex.lock();
 					this->swapout_read_page_buffer->pop();
-					this->swapout_buffer_mutex.unlock();
 					goto good_swapout_page;
 				}
 			try_write_page:
-				this->swapout_buffer_mutex.lock();
+				if (this->swapout_write_page_buffer->empty()) {
+					break;
+				}
 				page_address = this->swapout_write_page_buffer->front();
-				this->swapout_buffer_mutex.unlock();
 				if (page_address.is_iterating_page_address()) {
 					page_address_iteration =
 						static_cast<std::uint32_t>(static_cast<std::uintptr_t>(page_address) >> lib::page_shift);
 					if (this->iteration_count - page_address_iteration < 2) {
 						break;
 					} else {
-						this->swapout_buffer_mutex.lock();
 						this->swapout_write_page_buffer->pop();
-						this->swapout_buffer_mutex.unlock();
 						continue;
 					}
 				} else {
-					this->swapout_buffer_mutex.lock();
 					this->swapout_write_page_buffer->pop();
-					this->swapout_buffer_mutex.unlock();
 					goto good_swapout_page;
 				}
 			good_swapout_page:

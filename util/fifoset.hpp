@@ -66,6 +66,10 @@ namespace osprey::util {
 			return list_.size();
 		}
 
+		bool empty() const {
+			return list_.empty();
+		}
+
 		void clear() {
 			list_.clear();
 			map_.clear();
