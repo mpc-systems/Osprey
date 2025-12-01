@@ -54,8 +54,6 @@ namespace osprey::memprog {
 		CLEAR
 	};
 
-	const std::size_t max_supported_threads = 16;
-
 	class MemoryProgrammer : public AccessHandler {
 	public:
 		MemoryProgrammer(pid_t target_pid);
@@ -229,9 +227,9 @@ namespace osprey::memprog {
 		inline bool is_thread_local_page_address(std::uintptr_t page_address) const {
 			return (
 				page_address >= (lib::content_oblivious_memory_region_base +
-								 (lib::content_oblivious_memory_region_size / max_supported_threads) * this->oid) &&
+								 (lib::content_oblivious_memory_region_size / lib::max_supported_threads) * this->oid) &&
 				page_address < (lib::content_oblivious_memory_region_base +
-								(lib::content_oblivious_memory_region_size / max_supported_threads) * (this->oid + 1))
+								(lib::content_oblivious_memory_region_size / lib::max_supported_threads) * (this->oid + 1))
 			);
 		}
 

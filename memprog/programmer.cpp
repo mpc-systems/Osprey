@@ -182,7 +182,7 @@ namespace osprey::memprog {
 		  swapin_page_sets(6, {util::PageAddress::make_initial_page_address(), {}}),
 		  swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
 		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0), page_address_ipqueue(oid) {
-		if (this->oid >= max_supported_threads) {
+		if (this->oid >= lib::max_supported_threads) {
 			throw std::runtime_error("Exceeded maximum supported Osprey threads");
 		}
 

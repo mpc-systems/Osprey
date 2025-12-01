@@ -79,7 +79,7 @@ class PageAddressAllocator {
 		PageAddressAllocator()
 			: tid(gettid()), oid(memprog::getoid(tid)),
 			  thread_content_oblivious_memory_region_base(
-				  content_oblivious_memory_region_base + (content_oblivious_memory_region_size >> 6) * oid
+				  content_oblivious_memory_region_base + (content_oblivious_memory_region_size / max_supported_threads) * oid
 			  ),
 			  next_page_to_allocate(thread_content_oblivious_memory_region_base) {
 			int pkey = memprog::getpkey(tid);
