@@ -298,8 +298,9 @@ namespace osprey::memprog {
 		prefaulted_page_set.second.foreach_read([this](util::PageAddress start, std::size_t num_pages) {
 			for (std::size_t i = 0; i < num_pages; i++) {
 				util::PageAddress page_address = start + i * lib::page_size;
-				this->swapout_read_page_buffer.push(page_address);
-				this->swapout_write_page_buffer.erase(page_address);
+				if (!this->swapout_write_page_buffer.contains(page_address)) {
+					this->swapout_read_page_buffer.push(page_address);
+				}
 			}
 		});
 		prefaulted_page_set.second.foreach_write([this](util::PageAddress start, std::size_t num_pages) {
