@@ -348,45 +348,43 @@ namespace osprey::memprog {
 
 				std::uint32_t page_address_iteration = 0;
 				util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
-				std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
+				bool pop_success = false;
 
-				if (this->swapout_read_page_buffer->empty()) {
-					goto try_write_page;
-				}
-
-				page_address = this->swapout_read_page_buffer->front();
-				if (page_address.is_iterating_page_address()) {
-					page_address_iteration =
-						static_cast<std::uint32_t>(static_cast<std::uintptr_t>(page_address) >> lib::page_shift);
-					if (this->iteration_count - page_address_iteration < 2) {
-						goto try_write_page;
+				this->swapout_buffer_mutex.lock();
+				pop_success = this->swapout_read_page_buffer->pop_if(page_address, [this](const util::PageAddress& addr) {
+					if (addr.is_iterating_page_address()) {
+						std::uint32_t addr_iteration = static_cast<std::uint32_t>(static_cast<std::uintptr_t>(addr) >> lib::page_shift);
+						return this->iteration_count - addr_iteration >= 2;
 					} else {
-						this->swapout_read_page_buffer->pop();
+						return true;
+					}
+				});
+				this->swapout_buffer_mutex.unlock();
+
+				if (pop_success) {
+					if (page_address.is_iterating_page_address()) {
 						continue;
 					}
 				} else {
-					this->swapout_read_page_buffer->pop();
-					goto good_swapout_page;
-				}
-			try_write_page:
-				if (this->swapout_write_page_buffer->empty()) {
-					break;
-				}
-				page_address = this->swapout_write_page_buffer->front();
-				if (page_address.is_iterating_page_address()) {
-					page_address_iteration =
-						static_cast<std::uint32_t>(static_cast<std::uintptr_t>(page_address) >> lib::page_shift);
-					if (this->iteration_count - page_address_iteration < 2) {
+					this->swapout_buffer_mutex.lock();
+					pop_success = this->swapout_write_page_buffer->pop_if(page_address, [this](const util::PageAddress& addr) {
+						if (addr.is_iterating_page_address()) {
+							std::uint32_t addr_iteration = static_cast<std::uint32_t>(static_cast<std::uintptr_t>(addr) >> lib::page_shift);
+							return this->iteration_count - addr_iteration >= 2;
+						} else {
+							return true;
+						}
+					});
+					this->swapout_buffer_mutex.unlock();
+
+					if (pop_success) {
+						if (page_address.is_iterating_page_address()) {
+							continue;
+						}
+					} else {
 						break;
-					} else {
-						this->swapout_write_page_buffer->pop();
-						continue;
 					}
-				} else {
-					this->swapout_write_page_buffer->pop();
-					goto good_swapout_page;
 				}
-			good_swapout_page:
 				swapout_page_set.insert(page_address);
 				rss_kb_swapout += lib::page_size / 1024;
 			}

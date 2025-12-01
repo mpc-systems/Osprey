@@ -41,6 +41,22 @@ namespace osprey::util {
 			return list_.front();
 		}
 
+		bool pop_if(T& value, const std::function<bool(const T&)>& predicate) {
+			if (list_.empty()) {
+				return false;
+			}
+
+			auto it = list_.begin();
+			if (predicate(*it)) {
+				value = *it;
+				map_.erase(value);
+				list_.erase(it);
+				return true;
+			}
+
+			return false;
+		}
+
 		template <typename Iterator>
 		void insert(Iterator first, Iterator last) {
 			for (auto it = first; it != last; ++it) {
