@@ -30,7 +30,10 @@ namespace osprey::memprog {
 		UFFDWatcher(const std::string& label = "")
 			: PageFaultWatcher(), fault_fd(syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK)),
 			  page_fault_latencies(label + "Page Fault", true), mprot_uffd_latencies(label + "MPROT-UFFD", true),
-			  total_uffd_latencies(label + "Total UFFD", true), uffd_lock(std::make_shared<util::PriorityLock>()) {
+			  total_uffd_latencies(label + "Total UFFD", true), uffd_lock(std::make_shared<util::PriorityLock>()),
+			  shared_swapout_read_page_buffer(std::make_shared<util::FIFOSet<util::PageAddress>>()),
+			  shared_swapout_write_page_buffer(std::make_shared<util::FIFOSet<util::PageAddress>>()),
+			  shared_swapout_buffer_mutex() {
 			if (this->fault_fd == -1) {
 				throw std::system_error(errno, std::generic_category(), "syscall(SYS_userfaultfd)");
 			}
@@ -234,7 +237,8 @@ namespace osprey::memprog {
 					const lib::Environment& env = lib::Environment::get();
 					return std::make_unique<memprog::Buffered3POProgrammer>(
 						-1, tid, env.get_mem_limit_low(), env.get_mem_limit_high(), env.get_mem_limit_max(),
-						env.get_batch_size(), this->uffd_lock,
+						env.get_batch_size(), this->uffd_lock, this->shared_swapout_read_page_buffer,
+						this->shared_swapout_write_page_buffer, this->shared_swapout_buffer_mutex,
 						[this]() {
 							this->pause_watching();
 						},
@@ -259,6 +263,10 @@ namespace osprey::memprog {
 		util::DisjointLatencyStreamStats mprot_uffd_latencies;
 
 		std::shared_ptr<util::PriorityLock> uffd_lock;
+
+		std::shared_ptr<util::FIFOSet<util::PageAddress>> shared_swapout_read_page_buffer;
+		std::shared_ptr<util::FIFOSet<util::PageAddress>> shared_swapout_write_page_buffer;
+		std::mutex shared_swapout_buffer_mutex;
 	};
 
 	std::unique_ptr<PageFaultWatcher> create_uffd_watcher() {

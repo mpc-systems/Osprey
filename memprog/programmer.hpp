@@ -105,6 +105,9 @@ namespace osprey::memprog {
 		Buffered3POProgrammer(
 			pid_t target_pid, std::uint32_t tid, std::size_t mem_limit_low, std::size_t mem_limit_high,
 			std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::weak_ptr<util::PriorityLock> madvise_lock,
+			std::shared_ptr<util::FIFOSet<util::PageAddress>> swapout_read_page_buffer,
+			std::shared_ptr<util::FIFOSet<util::PageAddress>> swapout_write_page_buffer,
+			std::mutex& swapout_buffer_mutex,
 			std::function<void()> pause_watching, std::function<void()> unpause_watching
 		);
 		virtual ~Buffered3POProgrammer();
@@ -145,8 +148,9 @@ namespace osprey::memprog {
 		/* If true, done processing the entire trace. */
 		bool programming_complete;
 
-		util::FIFOSet<util::PageAddress> swapout_read_page_buffer;
-		util::FIFOSet<util::PageAddress> swapout_write_page_buffer;
+		std::shared_ptr<util::FIFOSet<util::PageAddress>> swapout_read_page_buffer;
+		std::shared_ptr<util::FIFOSet<util::PageAddress>> swapout_write_page_buffer;
+		std::mutex& swapout_buffer_mutex;
 
 		util::RingQueue<std::pair<util::PageAddress, util::IntervalSet>> swapin_page_sets;
 		util::RingQueue<std::pair<util::PageAddress, util::IntervalSet>> swapout_page_sets;

@@ -172,13 +172,17 @@ namespace osprey::memprog {
 	Buffered3POProgrammer::Buffered3POProgrammer(
 		pid_t target_pid, std::uint32_t tid, std::size_t mem_limit_low, std::size_t mem_limit_high,
 		std::size_t mem_limit_max, std::size_t prefetch_batch_size, std::weak_ptr<util::PriorityLock> madvise_lock,
+		std::shared_ptr<util::FIFOSet<util::PageAddress>> swapout_read_page_buffer,
+		std::shared_ptr<util::FIFOSet<util::PageAddress>> swapout_write_page_buffer,
+		std::mutex& swapout_buffer_mutex,
 		std::function<void()> pause_watching, std::function<void()> unpause_watching
 	)
 		: MemoryProgrammer(target_pid), tid(tid), oid(getoid(tid)), pkey(pkey_alloc(0, 0)), mem_limit_low(mem_limit_low),
 		  mem_limit_high(mem_limit_high), mem_limit_max(mem_limit_max), batch_size(prefetch_batch_size),
 		  madvise_lock(madvise_lock), pause_watching(pause_watching), unpause_watching(unpause_watching),
 		  key_page_address(util::PageAddress::make_initial_page_address()), iteration_count(0),
-		  programming_complete(false), swapout_read_page_buffer(), swapout_write_page_buffer(),
+		  programming_complete(false), swapout_read_page_buffer(swapout_read_page_buffer),
+		  swapout_write_page_buffer(swapout_write_page_buffer), swapout_buffer_mutex(swapout_buffer_mutex),
 		  swapin_page_sets(6, {util::PageAddress::make_initial_page_address(), {}}),
 		  swapout_page_sets(2, {util::PageAddress::make_initial_page_address(), {}}),
 		  programmer_state(ProgrammerState::NORMAL), prev_rss_kb(0), prev_rss_kb_swapout(0), page_address_ipqueue(oid) {
@@ -212,15 +216,17 @@ namespace osprey::memprog {
 	}
 
 	std::size_t Buffered3POProgrammer::get_rss_kb(bool force_update) {
-		return (this->swapout_read_page_buffer.size() + this->swapout_write_page_buffer.size()) * lib::page_size / 1024;
+		std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
+		return (this->swapout_read_page_buffer->size() + this->swapout_write_page_buffer->size()) * lib::page_size / 1024;
 	}
 
 	void Buffered3POProgrammer::handle_mem_overmax() {
 		if (this->programmer_state == ProgrammerState::CLEAR) {
+			std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
 			this->clean_pages(lib::content_oblivious_memory_region_base, lib::content_oblivious_memory_region_size);
 			this->reclaim_pages(lib::content_oblivious_memory_region_base, lib::content_oblivious_memory_region_size);
-			this->swapout_read_page_buffer.clear();
-			this->swapout_write_page_buffer.clear();
+			this->swapout_read_page_buffer->clear();
+			this->swapout_write_page_buffer->clear();
 		}
 	}
 
@@ -233,8 +239,11 @@ namespace osprey::memprog {
 		util::PageAddress iteration_indicator = util::PageAddress(this->iteration_count << lib::page_shift);
 		iteration_indicator.mark_invalid_page_address();
 		iteration_indicator.mark_iterating_page_address();
-		this->swapout_read_page_buffer.push(iteration_indicator);
-		this->swapout_write_page_buffer.push(iteration_indicator);
+
+		this->swapout_buffer_mutex.lock();
+		this->swapout_read_page_buffer->push(iteration_indicator);
+		this->swapout_write_page_buffer->push(iteration_indicator);
+		this->swapout_buffer_mutex.unlock();
 
 		util::IntervalSet page_set;
 		util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
@@ -298,16 +307,18 @@ namespace osprey::memprog {
 		prefaulted_page_set.second.foreach_read([this](util::PageAddress start, std::size_t num_pages) {
 			for (std::size_t i = 0; i < num_pages; i++) {
 				util::PageAddress page_address = start + i * lib::page_size;
-				if (!this->swapout_write_page_buffer.contains(page_address)) {
-					this->swapout_read_page_buffer.push(page_address);
+				std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
+				if (!this->swapout_write_page_buffer->contains(page_address)) {
+					this->swapout_read_page_buffer->push(page_address);
 				}
 			}
 		});
 		prefaulted_page_set.second.foreach_write([this](util::PageAddress start, std::size_t num_pages) {
 			for (std::size_t i = 0; i < num_pages; i++) {
 				util::PageAddress page_address = start + i * lib::page_size;
-				this->swapout_write_page_buffer.push(page_address);
-				this->swapout_read_page_buffer.erase(page_address);
+				std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
+				this->swapout_write_page_buffer->push(page_address);
+				this->swapout_read_page_buffer->erase(page_address);
 			}
 		});
 
@@ -333,7 +344,9 @@ namespace osprey::memprog {
 		if (this->programmer_state == ProgrammerState::CLEANING) {
 			while (check_counts < prefault_page_set_size * 2) {
 				check_counts++;
-				util::PageAddress page_address = this->swapout_read_page_buffer.front();
+				this->swapout_buffer_mutex.lock();
+				util::PageAddress page_address = this->swapout_read_page_buffer->front();
+				this->swapout_buffer_mutex.unlock();
 				std::uint32_t page_address_iteration = 0;
 				if (page_address.is_iterating_page_address()) {
 					page_address_iteration =
@@ -341,26 +354,36 @@ namespace osprey::memprog {
 					if (this->iteration_count - page_address_iteration < 2) {
 						goto try_write_page;
 					} else {
-						this->swapout_read_page_buffer.pop();
+						this->swapout_buffer_mutex.lock();
+						this->swapout_read_page_buffer->pop();
+						this->swapout_buffer_mutex.unlock();
 						continue;
 					}
 				} else {
-					this->swapout_read_page_buffer.pop();
+					this->swapout_buffer_mutex.lock();
+					this->swapout_read_page_buffer->pop();
+					this->swapout_buffer_mutex.unlock();
 					goto good_swapout_page;
 				}
 			try_write_page:
-				page_address = this->swapout_write_page_buffer.front();
+				this->swapout_buffer_mutex.lock();
+				page_address = this->swapout_write_page_buffer->front();
+				this->swapout_buffer_mutex.unlock();
 				if (page_address.is_iterating_page_address()) {
 					page_address_iteration =
 						static_cast<std::uint32_t>(static_cast<std::uintptr_t>(page_address) >> lib::page_shift);
 					if (this->iteration_count - page_address_iteration < 2) {
 						break;
 					} else {
-						this->swapout_write_page_buffer.pop();
+						this->swapout_buffer_mutex.lock();
+						this->swapout_write_page_buffer->pop();
+						this->swapout_buffer_mutex.unlock();
 						continue;
 					}
 				} else {
-					this->swapout_write_page_buffer.pop();
+					this->swapout_buffer_mutex.lock();
+					this->swapout_write_page_buffer->pop();
+					this->swapout_buffer_mutex.unlock();
 					goto good_swapout_page;
 				}
 			good_swapout_page:
