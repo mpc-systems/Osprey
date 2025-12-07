@@ -14,53 +14,63 @@ namespace osprey::util {
 		FIFOSet() = default;
 		~FIFOSet() = default;
 
-		void push(const T& value) {
+		void push(std::size_t oid, const T& value) {
 			auto it = map_.find(value);
 			if (it != map_.end()) {
 				// Move to back
-				list_.erase(it->second);
+				list_[it->second.first].erase(it->second.second);
 			}
-			list_.push_back(value);
-			map_[value] = std::prev(list_.end());
+			map_[value] = {oid, list_[oid].insert(list_[oid].end(), value)};
 		}
 
-		T pop() {
-			if (list_.empty()) {
+		T pop(std::size_t oid) {
+			if (list_[oid].empty()) {
 				throw std::out_of_range("FIFOSet is empty");
 			}
-			T value = list_.front();
+			T value = list_[oid].front();
 			map_.erase(value);
-			list_.pop_front();
+			list_[oid].pop_front();
 			return value;
 		}
 
-		T front() const {
-			if (list_.empty()) {
+		T front(std::size_t oid) const {
+			if (list_[oid].empty()) {
 				throw std::out_of_range("FIFOSet is empty");
 			}
-			return list_.front();
+			return list_[oid].front();
 		}
 
-		bool pop_if(T& value, const std::function<bool(const T&)>& predicate) {
-			if (list_.empty()) {
+		bool pop_if(std::size_t oid, T& value, const std::function<bool(const T&)>& predicate) {
+			if (list_[oid].empty()) {
 				return false;
 			}
 
-			auto it = list_.begin();
+			auto it = list_[oid].begin();
 			if (predicate(*it)) {
 				value = *it;
 				map_.erase(value);
-				list_.erase(it);
+				list_[oid].erase(it);
 				return true;
 			}
 
 			return false;
 		}
 
+		bool try_update(std::size_t oid, const T& value) {
+			auto it  = map_.find(value);
+			if (it != map_.end()) {
+				// Move to back
+				list_[it->second.first].erase(it->second.second);
+				map_[value] = {oid, list_[oid].insert(list_[oid].end(), value)};
+				return true;
+			}
+			return false;
+		}
+
 		template <typename Iterator>
-		void insert(Iterator first, Iterator last) {
+		void insert(std::size_t oid, Iterator first, Iterator last) {
 			for (auto it = first; it != last; ++it) {
-				push(*it);
+				push(oid, *it);
 			}
 		}
 
@@ -71,7 +81,7 @@ namespace osprey::util {
 		std::size_t erase(const T& value) {
 			auto it = map_.find(value);
 			if (it != map_.end()) {
-				list_.erase(it->second);
+				list_[it->second.first].erase(it->second.second);
 				map_.erase(it);
 				return 1;
 			}
@@ -79,21 +89,23 @@ namespace osprey::util {
 		}
 
 		std::size_t size() const {
-			return list_.size();
+			return map_.size();
 		}
 
 		bool empty() const {
-			return list_.empty();
+			return map_.empty();
 		}
 
 		void clear() {
-			list_.clear();
+			for (auto& lst : list_) {
+				lst.clear();
+			}
 			map_.clear();
 		}
 
 	private:
-		std::list<T> list_;
-		std::unordered_map<T, typename std::list<T>::iterator> map_;
+		std::array<std::list<T>, lib::max_supported_threads> list_;
+		std::unordered_map<T, std::pair<std::size_t, typename std::list<T>::iterator>> map_;
 	};
 }
 

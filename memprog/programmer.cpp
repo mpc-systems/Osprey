@@ -242,8 +242,8 @@ namespace osprey::memprog {
 
 		{
 			std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
-			this->swapout_read_page_buffer->push(iteration_indicator);
-			this->swapout_write_page_buffer->push(iteration_indicator);
+			this->swapout_read_page_buffer->push(this->oid, iteration_indicator);
+			this->swapout_write_page_buffer->push(this->oid, iteration_indicator);
 		}
 
 		util::IntervalSet page_set;
@@ -309,8 +309,8 @@ namespace osprey::memprog {
 			for (std::size_t i = 0; i < num_pages; i++) {
 				util::PageAddress page_address = start + i * lib::page_size;
 				std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
-				if (!this->swapout_write_page_buffer->contains(page_address)) {
-					this->swapout_read_page_buffer->push(page_address);
+				if (!this->swapout_write_page_buffer->try_update(this->oid, page_address)) {
+					this->swapout_read_page_buffer->push(this->oid, page_address);
 				}
 			}
 		});
@@ -318,7 +318,7 @@ namespace osprey::memprog {
 			for (std::size_t i = 0; i < num_pages; i++) {
 				util::PageAddress page_address = start + i * lib::page_size;
 				std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
-				this->swapout_write_page_buffer->push(page_address);
+				this->swapout_write_page_buffer->push(this->oid, page_address);
 				this->swapout_read_page_buffer->erase(page_address);
 			}
 		});
@@ -351,7 +351,7 @@ namespace osprey::memprog {
 				bool pop_success = false;
 
 				this->swapout_buffer_mutex.lock();
-				pop_success = this->swapout_read_page_buffer->pop_if(page_address, [this](const util::PageAddress& addr) {
+				pop_success = this->swapout_read_page_buffer->pop_if(this->oid, page_address, [this](const util::PageAddress& addr) {
 					if (addr.is_iterating_page_address()) {
 						std::uint32_t addr_iteration = static_cast<std::uint32_t>(static_cast<std::uintptr_t>(addr) >> lib::page_shift);
 						return this->iteration_count - addr_iteration >= 2;
@@ -367,7 +367,7 @@ namespace osprey::memprog {
 					}
 				} else {
 					this->swapout_buffer_mutex.lock();
-					pop_success = this->swapout_write_page_buffer->pop_if(page_address, [this](const util::PageAddress& addr) {
+					pop_success = this->swapout_write_page_buffer->pop_if(this->oid, page_address, [this](const util::PageAddress& addr) {
 						if (addr.is_iterating_page_address()) {
 							std::uint32_t addr_iteration = static_cast<std::uint32_t>(static_cast<std::uintptr_t>(addr) >> lib::page_shift);
 							return this->iteration_count - addr_iteration >= 2;
