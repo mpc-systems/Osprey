@@ -6,7 +6,6 @@
 #include <unordered_map>
 
 #include "util/streamstats.hpp"
-
 namespace osprey::util {
 	template <typename T>
 	class FIFOSet {
@@ -33,13 +32,6 @@ namespace osprey::util {
 			return value;
 		}
 
-		T front(std::size_t oid) const {
-			if (list_[oid].empty()) {
-				throw std::out_of_range("FIFOSet is empty");
-			}
-			return list_[oid].front();
-		}
-
 		bool pop_if(std::size_t oid, T& value, const std::function<bool(const T&)>& predicate) {
 			if (list_[oid].empty()) {
 				return false;
@@ -50,6 +42,22 @@ namespace osprey::util {
 				value = *it;
 				map_.erase(value);
 				list_[oid].erase(it);
+				return true;
+			}
+
+			return false;
+		}
+
+		bool pop_longest_if(T& value, const std::function<bool(const T&, std::size_t)>& predicate) {
+			if (list_[max_length_index_].empty()) {
+				return false;
+			}
+
+			auto it = list_[max_length_index_].begin();
+			if (predicate(*it, list_lengths_[max_length_index_])) {
+				value = *it;
+				map_.erase(value);
+				list_[max_length_index_].erase(it);
 				return true;
 			}
 
@@ -92,6 +100,17 @@ namespace osprey::util {
 			return map_.size();
 		}
 
+		std::string size_str() const {
+			std::string size = "";
+			for (std::size_t i = 0; i < lib::max_supported_threads; i++) {
+				size += std::to_string(list_lengths_[i]);
+				if (i != lib::max_supported_threads - 1) {
+					size += ", ";
+				}
+			}
+			return "{" + size + "}";
+		}
+
 		bool empty() const {
 			return map_.empty();
 		}
@@ -103,9 +122,51 @@ namespace osprey::util {
 			map_.clear();
 		}
 
+		void add_length(std::size_t oid, std::size_t length) {
+			list_lengths_[oid] += length;
+			if (list_lengths_[oid] > list_lengths_[max_length_index_]) {
+				max_length_index_ = oid;
+			}
+		}
+
+		void sub_length(std::size_t oid, std::size_t length) {
+			if (length > list_lengths_[oid]) {
+				list_lengths_[oid] = 0;
+			} else {
+				list_lengths_[oid] -= length;
+			}
+			if (oid == max_length_index_) {
+				// Recompute max_length_index_
+				max_length_index_ = 0;
+				for (std::size_t i = 1; i < lib::max_supported_threads; i++) {
+					if (list_lengths_[i] > list_lengths_[max_length_index_]) {
+						max_length_index_ = i;
+					}
+				}
+			}
+		}
+
+		void sub_longest_length(std::size_t length) {
+			if (length > list_lengths_[max_length_index_]) {
+				list_lengths_[max_length_index_] = 0;
+			} else {
+				list_lengths_[max_length_index_] -= length;
+			}
+			// Recompute max_length_index_
+			max_length_index_ = 0;
+			for (std::size_t i = 1; i < lib::max_supported_threads; i++) {
+				if (list_lengths_[i] > list_lengths_[max_length_index_]) {
+					max_length_index_ = i;
+				}
+			}
+		}
+
 	private:
 		std::array<std::list<T>, lib::max_supported_threads> list_;
 		std::unordered_map<T, std::pair<std::size_t, typename std::list<T>::iterator>> map_;
+
+		std::array<std::size_t, lib::max_supported_threads> list_lengths_ = {0};
+		std::size_t max_length_index_ = 0;
 	};
 }
 

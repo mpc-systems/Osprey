@@ -32,7 +32,8 @@
 namespace osprey::lib {
 	constexpr const std::uintptr_t content_oblivious_memory_region_base = UINT64_C(0x0000600000000000);
 	constexpr const std::size_t content_oblivious_memory_region_size = UINT64_C(1) << 43;
-	constexpr const std::size_t max_supported_threads = 16;
+	constexpr const std::size_t max_supported_threads_shift = 4;
+	constexpr const std::size_t max_supported_threads = UINT64_C(1) << max_supported_threads_shift;
 
 
 	/**

@@ -236,7 +236,8 @@ namespace osprey::memprog {
 		}
 
 		this->iteration_count += 1;
-		util::PageAddress iteration_indicator = util::PageAddress(this->iteration_count << lib::page_shift);
+		util::PageAddress iteration_indicator =
+			util::PageAddress((this->iteration_count << (lib::page_shift + lib::max_supported_threads_shift)) | (this->oid << lib::page_shift));
 		iteration_indicator.mark_invalid_page_address();
 		iteration_indicator.mark_iterating_page_address();
 
@@ -244,6 +245,9 @@ namespace osprey::memprog {
 			std::lock_guard<std::mutex> swapout_buffer_lock_guard(this->swapout_buffer_mutex);
 			this->swapout_read_page_buffer->push(this->oid, iteration_indicator);
 			this->swapout_write_page_buffer->push(this->oid, iteration_indicator);
+
+			this->swapout_read_page_buffer->add_length(this->oid, 1);
+			this->swapout_write_page_buffer->add_length(this->oid, 1);
 		}
 
 		util::IntervalSet page_set;
@@ -346,19 +350,24 @@ namespace osprey::memprog {
 			while (check_counts < prefault_page_set_size * 2) {
 				check_counts++;
 
-				std::uint32_t page_address_iteration = 0;
 				util::PageAddress page_address = util::PageAddress::make_invalid_page_address();
 				bool pop_success = false;
 
 				this->swapout_buffer_mutex.lock();
-				pop_success = this->swapout_read_page_buffer->pop_if(this->oid, page_address, [this](const util::PageAddress& addr) {
+				pop_success = this->swapout_read_page_buffer->pop_longest_if(page_address, [this](const util::PageAddress& addr, std::size_t length) {
 					if (addr.is_iterating_page_address()) {
-						std::uint32_t addr_iteration = static_cast<std::uint32_t>(static_cast<std::uintptr_t>(addr) >> lib::page_shift);
-						return this->iteration_count - addr_iteration >= 2;
+						if (length >= 2) {
+							return true;
+						} else {
+							return false;
+						}
 					} else {
 						return true;
 					}
 				});
+				if (pop_success && page_address.is_iterating_page_address()) {
+					this->swapout_read_page_buffer->sub_longest_length(1);
+				}
 				this->swapout_buffer_mutex.unlock();
 
 				if (pop_success) {
@@ -367,14 +376,20 @@ namespace osprey::memprog {
 					}
 				} else {
 					this->swapout_buffer_mutex.lock();
-					pop_success = this->swapout_write_page_buffer->pop_if(this->oid, page_address, [this](const util::PageAddress& addr) {
+					pop_success = this->swapout_write_page_buffer->pop_longest_if(page_address, [this](const util::PageAddress& addr, std::size_t length) {
 						if (addr.is_iterating_page_address()) {
-							std::uint32_t addr_iteration = static_cast<std::uint32_t>(static_cast<std::uintptr_t>(addr) >> lib::page_shift);
-							return this->iteration_count - addr_iteration >= 2;
+							if (length >= 2) {
+								return true;
+							} else {
+								return false;
+							}
 						} else {
 							return true;
 						}
 					});
+					if (pop_success && page_address.is_iterating_page_address()) {
+						this->swapout_write_page_buffer->sub_longest_length(1);
+					}
 					this->swapout_buffer_mutex.unlock();
 
 					if (pop_success) {
@@ -494,7 +509,7 @@ namespace osprey::memprog {
 		// std::cerr << "handling access to page 0x" << std::hex << page_access << " with key page 0x"
 		// 		  << this->key_page_address << std::dec << " write " << page_access.is_write_page_address()
 		// 		  << " when swapout buffer size is "
-		// 		  << this->swapout_read_page_buffer.size() + this->swapout_write_page_buffer.size() << " at tid "
+		// 		  << this->swapout_read_page_buffer->size_str() << " and " << this->swapout_write_page_buffer->size_str() << " at tid "
 		// 		  << this->tid << std::endl;
 
 		std::size_t rss_kb = get_rss_kb(true);
